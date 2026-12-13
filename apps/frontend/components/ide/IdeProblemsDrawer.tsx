@@ -11,21 +11,34 @@ export type IdeProblemItem = {
   dimensionLabel: string;
   targetPath: string;
   targetAnchor?: string;
+  quickFixPrompt?: string;
+  quickFixLabel?: string;
 };
 
 type Props = {
   problems: readonly IdeProblemItem[];
+  running?: boolean;
   onSelectProblem: (problem: IdeProblemItem) => void;
+  onQuickFixProblem?: (problem: IdeProblemItem) => void;
+  onBatchQuickFix?: (problems: readonly IdeProblemItem[]) => void;
   onClose: () => void;
 };
 
-export default function IdeProblemsDrawer({ problems, onSelectProblem, onClose }: Props) {
+export default function IdeProblemsDrawer({
+  problems,
+  running = false,
+  onSelectProblem,
+  onQuickFixProblem,
+  onBatchQuickFix,
+  onClose,
+}: Props) {
   const [filter, setFilter] = useState<'all' | 'error' | 'warning'>('all');
 
   const errorCount = problems.filter(p => p.severity === 'error').length;
   const warningCount = problems.filter(p => p.severity === 'warning').length;
   const visible =
     filter === 'all' ? problems : problems.filter(p => p.severity === filter);
+  const fixableVisible = visible.filter(p => Boolean(p.quickFixPrompt));
 
   return (
     <section className={styles.problemsDrawer} aria-label="报告体检与合规问题面板">
@@ -60,15 +73,27 @@ export default function IdeProblemsDrawer({ problems, onSelectProblem, onClose }
           </button>
         </div>
 
-        <button
-          type="button"
-          className={styles.iconBtn}
-          aria-label="关闭体检问题抽屉"
-          title="收起面板 (Ctrl+J)"
-          onClick={onClose}
-        >
-          ×
-        </button>
+        <div className={styles.problemsHeaderRight}>
+          {fixableVisible.length > 0 && onBatchQuickFix && (
+            <button
+              type="button"
+              className={styles.problemBatchFixBtn}
+              disabled={running}
+              onClick={() => onBatchQuickFix(fixableVisible)}
+            >
+              ✨ 批量修复 ({fixableVisible.length})
+            </button>
+          )}
+          <button
+            type="button"
+            className={styles.iconBtn}
+            aria-label="关闭体检问题抽屉"
+            title="收起面板 (Ctrl+J)"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
       </header>
 
       <div className={styles.problemsList}>
@@ -78,26 +103,39 @@ export default function IdeProblemsDrawer({ problems, onSelectProblem, onClose }
           </div>
         ) : (
           visible.map(item => (
-            <button
-              key={item.id}
-              type="button"
-              className={styles.problemRow}
-              onClick={() => onSelectProblem(item)}
-            >
-              <span
-                className={item.severity === 'error' ? styles.problemErr : styles.problemWarn}
-                aria-hidden="true"
+            <div key={item.id} className={styles.problemRow}>
+              <button
+                type="button"
+                className={styles.problemLocateBtn}
+                onClick={() => onSelectProblem(item)}
               >
-                {item.severity === 'error' ? '⊗' : '⚠'}
-              </span>
-              <span className={styles.problemText} style={{ fontWeight: 500 }}>
-                {item.label}
-              </span>
-              <span className={styles.problemText} style={{ color: 'var(--ide-text-muted)' }}>
-                {item.detail}
-              </span>
-              <span className={styles.fileBadge}>{item.dimensionLabel}</span>
-            </button>
+                <span
+                  className={item.severity === 'error' ? styles.problemErr : styles.problemWarn}
+                  aria-hidden="true"
+                >
+                  {item.severity === 'error' ? '⊗' : '⚠'}
+                </span>
+                <span className={styles.problemText} style={{ fontWeight: 500 }}>
+                  {item.label}
+                </span>
+                <span className={styles.problemText} style={{ color: 'var(--ide-text-muted)' }}>
+                  {item.detail}
+                </span>
+                <span className={styles.fileBadge}>{item.dimensionLabel}</span>
+              </button>
+
+              {item.quickFixPrompt && onQuickFixProblem && (
+                <button
+                  type="button"
+                  className={styles.problemFixBtn}
+                  disabled={running}
+                  aria-label={`一键修复：${item.label}`}
+                  onClick={() => onQuickFixProblem(item)}
+                >
+                  ✨ {item.quickFixLabel || '一键修复'}
+                </button>
+              )}
+            </div>
           ))
         )}
       </div>

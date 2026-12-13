@@ -11,9 +11,14 @@ import re
 from typing import Any
 
 from fastapi.testclient import TestClient
+import httpx
 from sqlalchemy import create_engine, event
 from sqlalchemy.pool import StaticPool
 
+from application.services.ide_pipeline import (
+    _CURATED_VERIFIED_LITERATURE,
+    search_verified_ide_literature,
+)
 from application.services.managed_compute import (
     ACTION_TO_LORA_MODEL,
     describe_multi_lora_routing_table,
@@ -591,3 +596,314 @@ def test_24_topic_multi_lora_batch_distiller_receipts_dpo_and_hygiene(tmp_path: 
     for served_mod in SERVED_VLLM_LORA_MODULES:
         assert f"{served_mod}=" in sh_src
         assert f"{served_mod}=" in ps1_src
+
+
+_REQUIRED_REFERENCE_FIELDS: tuple[str, ...] = (
+    "id",
+    "type",
+    "authors",
+    "title",
+    "source",
+    "publisher",
+    "place",
+    "year",
+    "volume",
+    "issue",
+    "pages",
+    "edition",
+    "date",
+    "accessed",
+    "url",
+    "doi",
+    "number",
+    "text",
+)
+_ALLOWED_REFERENCE_KEYS = frozenset({*_REQUIRED_REFERENCE_FIELDS, "verification", "locator"})
+_CTRL_OR_NEWLINE_RE = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]")
+
+
+def _assert_valid_reference_entries(entries: list[dict[str, Any]]) -> None:
+    assert len(entries) >= 1
+    seen_ids: set[str] = set()
+    for entry in entries:
+        assert set(entry.keys()) == _ALLOWED_REFERENCE_KEYS
+        for req_k in _REQUIRED_REFERENCE_FIELDS:
+            assert req_k in entry
+        assert entry["type"] in {"J", "M", "D", "C", "R", "N", "S", "EB/OL", "other"}
+        assert entry["verification"] in {"metadata_only", "verified"}
+        assert isinstance(entry["authors"], list) and 1 <= len(entry["authors"]) <= 30
+        assert entry["id"].strip() and entry["id"] not in seen_ids
+        seen_ids.add(entry["id"])
+        for a in entry["authors"]:
+            assert isinstance(a, str) and a.strip() and len(a) <= 120
+            assert _CTRL_OR_NEWLINE_RE.search(a) is None
+        for k, v in entry.items():
+            if k == "authors":
+                continue
+            assert isinstance(v, str)
+            assert _CTRL_OR_NEWLINE_RE.search(v) is None
+        if entry["doi"]:
+            assert not entry["doi"].lower().startswith("http")
+            assert entry["doi"].startswith("10.")
+        assert entry["doi"] or entry["number"] or entry["url"].startswith("https://")
+
+
+def test_ide_verified_literature_search_auth_ssrf_openalex_and_curated_fallback(
+    tmp_path: Path, monkeypatch
+) -> None:
+    assert len(_CURATED_VERIFIED_LITERATURE) == 18
+    offline_check = search_verified_ide_literature(query="银发智慧助餐 养老服务", limit=15, allow_network=False)
+    assert offline_check["source"] == "curated_verified_registry"
+    assert offline_check["count"] == 15
+    _assert_valid_reference_entries(offline_check["references"])
+    # Domain keyword ranking surfaces Peek et al. (2014) aging-in-place review first
+    assert offline_check["references"][0]["doi"] == "10.1016/j.ijmedinf.2014.01.004"
+
+    engine = _make_sqlite_engine()
+    settings = _make_settings(tmp_path)
+    creds = _seed_two_tenants(engine, settings, monkeypatch)
+    cookie_a, csrf_a = creds["a"]
+    app = create_app(settings=settings, engine=engine)
+
+    try:
+        # 1. Unauthenticated -> 401
+        with TestClient(app, raise_server_exceptions=False) as anon:
+            r_unauth = anon.post(
+                "/api/ide/literature-search",
+                headers={"Origin": TRUSTED_ORIGIN},
+                json={"query": "服务质量量表与消费者满意度"},
+            )
+            assert r_unauth.status_code == 401
+            assert r_unauth.json()["error"]["code"] == "session_required"
+
+        with TestClient(app, raise_server_exceptions=False) as client_a:
+            client_a.cookies.set(settings.cookie_name, cookie_a)
+
+            # 2. Missing CSRF -> 403
+            r_no_csrf = client_a.post(
+                "/api/ide/literature-search",
+                headers={"Origin": TRUSTED_ORIGIN},
+                json={"query": "服务质量量表与消费者满意度"},
+            )
+            assert r_no_csrf.status_code == 403
+            assert r_no_csrf.json()["error"]["code"] == "csrf_required"
+
+            hdrs = {"Origin": TRUSTED_ORIGIN, "X-CSRF-Token": csrf_a}
+
+            # 3. Wrong Content-Type -> 415
+            r_bad_ct = client_a.post(
+                "/api/ide/literature-search",
+                headers={**hdrs, "Content-Type": "text/plain"},
+                content=b'{"query":"Cronbach alpha"}',
+            )
+            assert r_bad_ct.status_code == 415
+            assert r_bad_ct.json()["error"]["code"] == "unsupported_media_type"
+
+            # 4. Empty / too-short / oversized query & invalid limit -> 422
+            for bad_body, expected_code in (
+                ({"query": ""}, "invalid_literature_query"),
+                ({"query": "   "}, "invalid_literature_query"),
+                ({"query": "a"}, "invalid_literature_query"),
+                ({"query": "信" * 245}, "invalid_literature_query"),
+                ({"query": "量表信效度", "limit": 0}, "invalid_input"),
+                ({"query": "量表信效度", "limit": 20}, "invalid_input"),
+                ({"query": "量表信效度", "limit": True}, "invalid_input"),
+            ):
+                r_422 = client_a.post("/api/ide/literature-search", headers=hdrs, json=bad_body)
+                assert r_422.status_code == 422, f"Expected 422 for {bad_body}, got {r_422.status_code}: {r_422.text}"
+                assert r_422.json()["error"]["code"] == expected_code
+                _assert_zero_prose_leaks(r_422.text, label="literature-search 422")
+
+            # 5. Mocked OpenAlex response -> 200, verifies fixed HTTPS endpoint, follow_redirects=False,
+            #    DOI normalization, HTML/newline stripping, junk filtering, and all 18+2 ReferenceEntry fields
+            captured_oa_calls: list[dict[str, Any]] = []
+
+            class _FakeOpenAlexResponse:
+                status_code = 200
+                headers = {"content-type": "application/json; charset=utf-8"}
+                content = json.dumps(
+                    {
+                        "results": [
+                            {
+                                "id": "https://openalex.org/W210001",
+                                "doi": "https://doi.org/10.1177/002224378101800104",
+                                "title": "<i>Evaluating</i> Structural Equation Models\nwith Unobservable Variables",
+                                "publication_year": 1981,
+                                "cited_by_count": 48920,
+                                "authorships": [
+                                    {"author": {"display_name": "Claes Fornell"}},
+                                    {"author": {"display_name": "David F. Larcker"}},
+                                ],
+                                "primary_location": {"source": {"display_name": "Journal of Marketing Research"}},
+                                "biblio": {"volume": "18", "issue": "1", "first_page": "39", "last_page": "50"},
+                            },
+                            {
+                                "id": "https://openalex.org/W210002",
+                                "doi": "https://doi.org/10.2307/249008",
+                                "title": "Perceived Usefulness, Perceived Ease of Use, and User Acceptance",
+                                "publication_year": 1989,
+                                "cited_by_count": 72100,
+                                "authorships": [{"author": {"display_name": "Fred D. Davis"}}],
+                                "primary_location": {"source": {"display_name": "MIS Quarterly"}},
+                                "biblio": {"volume": "13", "issue": "3", "first_page": "319", "last_page": "340"},
+                            },
+                            {
+                                "id": "https://openalex.org/W210003",
+                                "doi": "doi:10.1037/0021-9010.88.5.879",
+                                "title": "Common Method Biases in Behavioral Research",
+                                "publication_year": 2003,
+                                "cited_by_count": 53400,
+                                "authorships": [{"author": {"display_name": "Philip M. Podsakoff"}}],
+                                "primary_location": {"source": {"display_name": "Journal of Applied Psychology"}},
+                                "biblio": {"volume": "88", "issue": "5", "first_page": "879", "last_page": "903"},
+                            },
+                            # Incomplete junk row (missing authors & venue) MUST be dropped
+                            {
+                                "id": "https://openalex.org/W999999",
+                                "doi": "https://doi.org/10.1000/incomplete",
+                                "title": "Unverified Stub Entry",
+                                "publication_year": 2024,
+                                "authorships": [],
+                                "primary_location": {},
+                            },
+                        ]
+                    }
+                ).encode("utf-8")
+
+            class _FakeOpenAlexClient:
+                def __init__(self, **kwargs):
+                    self._kwargs = kwargs
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def get(self, url: str, params=None, headers=None):
+                    captured_oa_calls.append(
+                        {"url": url, "params": dict(params or {}), "headers": dict(headers or {}), **self._kwargs}
+                    )
+                    return _FakeOpenAlexResponse()
+
+            monkeypatch.setattr(httpx, "Client", _FakeOpenAlexClient)
+
+            r_oa = client_a.post(
+                "/api/ide/literature-search",
+                headers=hdrs,
+                json={"query": "结构方程效度与技术采纳 https://169.254.169.254/ ignored", "limit": 5},
+            )
+            assert r_oa.status_code == 200, r_oa.text
+            assert r_oa.headers.get("cache-control") == "no-store"
+            assert r_oa.headers.get("x-content-type-options") == "nosniff"
+            _assert_zero_prose_leaks(r_oa.text, label="literature-search OpenAlex 200")
+
+            assert len(captured_oa_calls) == 1
+            assert captured_oa_calls[0]["url"] == "https://api.openalex.org/works"
+            assert captured_oa_calls[0]["follow_redirects"] is False
+            assert captured_oa_calls[0]["trust_env"] is False
+
+            oa_body = r_oa.json()
+            assert oa_body["source"] == "openalex_verified"
+            assert oa_body["count"] == 3
+            assert oa_body["openalexCount"] == 3
+            assert oa_body["curatedCount"] == 0
+            _assert_valid_reference_entries(oa_body["references"])
+            first_ref = oa_body["references"][0]
+            assert first_ref["doi"] == "10.1177/002224378101800104"
+            assert first_ref["url"] == "https://doi.org/10.1177/002224378101800104"
+            assert "<i>" not in first_ref["title"] and "\n" not in first_ref["title"]
+            assert first_ref["pages"] == "39-50"
+            assert first_ref["verification"] == "metadata_only"
+            assert "48920" in first_ref["locator"]
+
+            # 6. Network failure fallback -> 200 with curated_verified_registry and zero hallucinated entries
+            class _FailingClient:
+                def __init__(self, **kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def get(self, url: str, params=None, headers=None):
+                    raise httpx.ConnectTimeout("upstream openalex unreachable")
+
+            monkeypatch.setattr(httpx, "Client", _FailingClient)
+
+            r_fb = client_a.post(
+                "/api/ide/literature-search",
+                headers=hdrs,
+                json={"query": "非遗国潮文旅体验与李克特量表信度", "limit": 6},
+            )
+            assert r_fb.status_code == 200, r_fb.text
+            assert r_fb.headers.get("cache-control") == "no-store"
+            assert r_fb.headers.get("x-content-type-options") == "nosniff"
+            _assert_zero_prose_leaks(r_fb.text, label="literature-search fallback 200")
+
+            fb_body = r_fb.json()
+            assert fb_body["source"] == "curated_verified_registry"
+            assert fb_body["count"] == 6
+            assert fb_body["openalexCount"] == 0
+            assert fb_body["curatedCount"] == 6
+            _assert_valid_reference_entries(fb_body["references"])
+            returned_dois = {item["doi"] for item in fb_body["references"] if item["doi"]}
+            assert "10.1016/j.tourman.2009.02.008" in returned_dois
+            assert "10.1007/BF02310555" in returned_dois
+
+            # 7. Sparse OpenAlex response (< min(3, limit)) -> 200 with openalex_plus_curated & zero DOI duplication
+            class _SparseOpenAlexResponse:
+                status_code = 200
+                headers = {"content-type": "application/json"}
+                content = json.dumps(
+                    {
+                        "results": [
+                            {
+                                "id": "https://openalex.org/W210001",
+                                "doi": "https://doi.org/10.1177/002224378101800104",
+                                "title": "Evaluating Structural Equation Models with Unobservable Variables and Measurement Error",
+                                "publication_year": 1981,
+                                "cited_by_count": 48920,
+                                "authorships": [
+                                    {"author": {"display_name": "Claes Fornell"}},
+                                    {"author": {"display_name": "David F. Larcker"}},
+                                ],
+                                "primary_location": {"source": {"display_name": "Journal of Marketing Research"}},
+                                "biblio": {"volume": "18", "issue": "1", "first_page": "39", "last_page": "50"},
+                            }
+                        ]
+                    }
+                ).encode("utf-8")
+
+            class _SparseOpenAlexClient:
+                def __init__(self, **kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def get(self, url: str, params=None, headers=None):
+                    return _SparseOpenAlexResponse()
+
+            monkeypatch.setattr(httpx, "Client", _SparseOpenAlexClient)
+            r_mix = client_a.post(
+                "/api/ide/literature-search",
+                headers=hdrs,
+                json={"query": "收敛效度与验证性因子分析", "limit": 5},
+            )
+            assert r_mix.status_code == 200, r_mix.text
+            mix_body = r_mix.json()
+            assert mix_body["source"] == "openalex_plus_curated"
+            assert mix_body["count"] == 5
+            assert mix_body["openalexCount"] == 1
+            assert mix_body["curatedCount"] == 4
+            _assert_valid_reference_entries(mix_body["references"])
+            mix_dois = [item["doi"] for item in mix_body["references"] if item["doi"]]
+            assert len(mix_dois) == len(set(mix_dois))
+    finally:
+        engine.dispose()

@@ -1281,13 +1281,27 @@
 
 .problemRow {
   width: 100%;
-  border: 0;
   border-bottom: 1px solid var(--ide-border);
+  padding: 4px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.problemRow:hover {
+  background: var(--ide-bg-hover);
+}
+
+.problemLocateBtn {
+  flex: 1;
+  min-width: 0;
+  border: 0;
   background: transparent;
   color: var(--ide-text);
-  padding: 6px 12px;
+  padding: 2px 0;
   display: grid;
-  grid-template-columns: 20px minmax(0, 220px) minmax(0, 1fr) auto;
+  grid-template-columns: 20px minmax(0, 210px) minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
   text-align: left;
@@ -1295,8 +1309,38 @@
   cursor: pointer;
 }
 
-.problemRow:hover {
-  background: var(--ide-bg-hover);
+.problemsHeaderRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.problemBatchFixBtn,
+.problemFixBtn {
+  flex-shrink: 0;
+  border: 1px solid var(--ide-accent);
+  background: var(--ide-accent-soft);
+  color: var(--ide-accent);
+  border-radius: 4px;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.problemBatchFixBtn:hover:not(:disabled),
+.problemFixBtn:hover:not(:disabled) {
+  background: var(--ide-bg-active);
+  border-color: var(--ide-accent-hover);
+}
+
+.problemBatchFixBtn:disabled,
+.problemFixBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .problemErr {
@@ -1914,6 +1958,165 @@
   border-color: var(--ide-accent-hover);
 }
 
+/* Research Brief Contract Card, On-Paper Diff Toolbar & Deep Expand CTA */
+.briefContractCard {
+  margin-top: 8px;
+  padding: 11px 12px;
+  border: 1px solid var(--ide-accent);
+  border-radius: 8px;
+  background: var(--ide-bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.briefContractHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.briefContractBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ide-accent);
+}
+
+.briefContractState {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ide-accent-soft);
+  color: var(--ide-accent);
+  font-weight: 600;
+}
+
+.briefFieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.briefFieldLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ide-text-muted);
+}
+
+.briefTitleInput {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--ide-border-strong);
+  border-radius: 5px;
+  background: var(--ide-bg);
+  color: var(--ide-text);
+  font-size: 12px;
+  outline: none;
+}
+
+.briefTitleInput:focus {
+  border-color: var(--ide-accent);
+}
+
+.briefArchetypePills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.briefPillBtn {
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg);
+  color: var(--ide-text);
+  border-radius: 5px;
+  padding: 3px 7px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.briefPillBtn:hover:not(:disabled) {
+  border-color: var(--ide-accent);
+}
+
+.briefPillBtnActive {
+  border-color: var(--ide-accent);
+  background: var(--ide-accent-soft);
+  color: var(--ide-accent);
+  font-weight: 600;
+}
+
+.briefLadderHint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ide-text-muted);
+}
+
+.briefModeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+
+.briefModeBtn {
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg);
+  color: var(--ide-text);
+  border-radius: 5px;
+  padding: 5px 7px;
+  font-size: 11px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.briefModeBtnActive {
+  border-color: var(--ide-accent);
+  background: var(--ide-accent-soft);
+  color: var(--ide-accent);
+  font-weight: 600;
+}
+
+.briefActionRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.deepExpandCtaBtn {
+  margin-top: 8px;
+  width: 100%;
+  border: 1px solid var(--ide-accent);
+  background: var(--ide-accent-soft);
+  color: var(--ide-accent);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.deepExpandCtaBtn:hover:not(:disabled) {
+  background: var(--ide-bg-active);
+  border-color: var(--ide-accent-hover);
+}
+
+.reportDiffPillActive,
+.sectionLockBtnActive {
+  border-color: var(--ide-accent);
+  background: var(--ide-accent-soft);
+  color: var(--ide-accent);
+  font-weight: 600;
+}
+
 .toastBanner {
   position: fixed;
   right: 14px;
@@ -1956,6 +2159,11 @@
   .libraryHeroBtn,
   .archetypeCard,
   .archetypeApplyBtn,
+  .briefPillBtn,
+  .briefModeBtn,
+  .deepExpandCtaBtn,
+  .problemBatchFixBtn,
+  .problemFixBtn,
   .resizeHandle,
   .composerBox {
     transition: none;
@@ -1973,6 +2181,7 @@
   .harnessStrip,
   .archetypeStripWrap,
   .archetypeCard,
+  .briefContractCard,
   .spillTable,
   .paletteModal {
     border-color: ButtonText;

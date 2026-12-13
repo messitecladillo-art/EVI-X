@@ -15,10 +15,11 @@ from application.services.ide_pipeline import (
     build_ide_pipeline_plan,
     execute_ide_harness_stream_events,
     read_ide_spill_slice,
+    search_verified_ide_literature,
     validate_ide_harness_request_fields,
 )
 from evix_api.requests import body
-from shared.contracts import uuid_string
+from shared.contracts import text as validate_text, uuid_string
 from shared.errors import ApiError
 
 IDE_PLAN_REQUIRED = ("prompt",)
@@ -27,6 +28,10 @@ IDE_PLAN_LIMIT = 2_600_000
 
 IDE_HARNESS_REQUIRED = ("prompt",)
 IDE_HARNESS_OPTIONAL = ("projectId", "projectTitle", "csvText", "mentions")
+
+IDE_LIT_REQUIRED = ("query",)
+IDE_LIT_OPTIONAL = ("limit",)
+IDE_LIT_LIMIT = 16_384
 
 _SAFE_SSE_EVENT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
@@ -178,6 +183,39 @@ def register_ide_pipeline(app, *, auth, db, owned_project):
             row_offset=row_offset,
             row_limit=row_limit,
             field_path=field_path,
+        )
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return payload
+
+    @app.post("/api/ide/literature-search")
+    async def search_ide_literature(
+        request: Request,
+        response: Response,
+        user=Depends(auth),
+    ):
+        _ = user
+        data = await body(request, IDE_LIT_REQUIRED, IDE_LIT_OPTIONAL, limit=IDE_LIT_LIMIT)
+        raw_query = data.get("query")
+        if not isinstance(raw_query, str):
+            raise ApiError(422, "invalid_literature_query", "请提供 2 至 240 字的检索主题或关键词。")
+        try:
+            validate_text(raw_query, 240, 1)
+        except ApiError:
+            raise ApiError(422, "invalid_literature_query", "请提供 2 至 240 字的检索主题或关键词。") from None
+
+        raw_limit = data.get("limit", 8)
+        if raw_limit is None:
+            eff_limit = 8
+        elif type(raw_limit) is int and 1 <= raw_limit <= 15:
+            eff_limit = raw_limit
+        else:
+            raise ApiError(422, "invalid_input", "文献返回条数须为 1 至 15 之间的整数。")
+
+        payload = await asyncio.to_thread(
+            search_verified_ide_literature,
+            query=raw_query,
+            limit=eff_limit,
         )
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"

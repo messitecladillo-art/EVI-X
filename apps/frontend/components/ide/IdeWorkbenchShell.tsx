@@ -10,6 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { useHostedSession } from '@/components/hosted/HostedSession';
+import type { PaperAnnotation, PaperSelectionAction } from '@/components/editors/ReportPaper';
 import { useKnowledge } from '@/components/knowledge/KnowledgeProvider';
 import { useWorkbenchModules } from '@/components/useWorkbenchModules';
 import { WorkbenchNavProvider, type WorkbenchNav } from '@/components/workbench/nav-context';
@@ -28,11 +29,12 @@ import {
 import type { ResearchStageId } from '@/lib/agent/research-stages';
 import type { DatasetValue } from '@/lib/canvas/execute';
 import { createEditorContent, sectionProseText, type EditorContent } from '@/lib/editor-model';
-import type { IdeSpillDescriptor } from '@/lib/ide/browser-spill-store';
+import { listSpillDescriptors, type IdeSpillDescriptor } from '@/lib/ide/browser-spill-store';
 import {
   runIdeAgentWorkflow,
   type IdeAgentInputFile,
   type IdeAgentStepTrace,
+  type IdeSelectionContext,
 } from '@/lib/ide/ide-agent-runner';
 import {
   buildCommandPaletteItems,
@@ -157,6 +159,55 @@ function targetAnchorForDimension(dim: BenchmarkDimension, report: EditorContent
   return undefined;
 }
 
+function resolveQuickFixForCheck(
+  checkId: string,
+  checkLabel: string,
+  dim: BenchmarkDimension,
+): { prompt: string; label: string } {
+  if (/references|referenceFormat|citations|referenceVerification|literature/iu.test(checkId)) {
+    return {
+      prompt: `@选题与文献 请围绕当前研究课题检索经核验学术文献并修复“${checkLabel}”`,
+      label: '补齐文献',
+    };
+  }
+  if (/questionnaire|sampling|sampleSize|pilot/iu.test(checkId) && dim === 'design') {
+    return {
+      prompt: `@问卷设计 请补齐结构化调查问卷题项、跳题逻辑与预测试说明以修复“${checkLabel}”`,
+      label: '完善问卷',
+    };
+  }
+  if (
+    /abstract|keywords|bridge|segment|cliche|boundary|limitation|limits|actions|suggestions/iu.test(
+      checkId,
+    ) ||
+    dim === 'structure' ||
+    dim === 'actions'
+  ) {
+    return {
+      prompt: `@国赛范文骨架 请针对“${checkLabel}”执行定向骨架精修、章节悬念过渡与四要素对策补全`,
+      label: '骨架精修',
+    };
+  }
+  return {
+    prompt: `@全流程成稿 请补齐实证统计模型、原生矢量图表与双卷规范附录以修复“${checkLabel}”`,
+    label: '一键补齐',
+  };
+}
+
+function shouldShowBriefContractCard(
+  prompt: string,
+  attachmentCount: number,
+  isStarterWorkspace: boolean,
+): boolean {
+  const trimmed = prompt.trim();
+  if (!trimmed || trimmed.length < 6 || attachmentCount > 0) return false;
+  if (trimmed.startsWith('@') || trimmed.startsWith('/')) return false;
+  if (/[？?]$/u.test(trimmed)) return false;
+  if (/(?:缺什么|怎么用|如何导出|是什么|为什么|在哪里|帮我看看|检查一下)/u.test(trimmed)) return false;
+  if (isStarterWorkspace) return true;
+  return /^(?:帮我|请帮我|我想做|围绕|关于|针对|做一份|写一篇|生成一份|起草一份|重新生成)/u.test(trimmed);
+}
+
 export default function IdeWorkbenchShell() {
   const { session } = useHostedSession();
   const knowledge = useKnowledge();
@@ -218,6 +269,8 @@ export default function IdeWorkbenchShell() {
   const [toastText, setToastText] = useState<string | null>(null);
   const [mountedFolderName, setMountedFolderName] = useState<string | null>(null);
   const [localSyncBusy, setLocalSyncBusy] = useState(false);
+  const [lockedSectionIds, setLockedSectionIds] = useState<Set<string>>(() => new Set());
+  const [paperAnnotations, setPaperAnnotations] = useState<PaperAnnotation[]>([]);
 
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRunRef = useRef<AbortController | null>(null);
@@ -305,6 +358,7 @@ export default function IdeWorkbenchShell() {
     }
     for (const check of benchmark.checks) {
       if (check.status !== 'fail' && check.status !== 'partial') continue;
+      const fix = resolveQuickFixForCheck(check.id, check.label, check.dimension);
       items.push({
         id: check.id,
         severity: check.status === 'fail' ? 'error' : 'warning',
@@ -313,6 +367,8 @@ export default function IdeWorkbenchShell() {
         dimensionLabel: BENCHMARK_DIMENSIONS[check.dimension],
         targetPath: targetPathForDimension(check.dimension),
         targetAnchor: targetAnchorForDimension(check.dimension, report),
+        quickFixPrompt: fix.prompt,
+        quickFixLabel: fix.label,
       });
     }
     return items;
@@ -487,7 +543,7 @@ export default function IdeWorkbenchShell() {
   }, []);
 
   const openSpillViewerTab = useCallback(
-    (spillUri: string, title?: string, totalRows?: number) => {
+    (spillUri: string, title?: string, totalRows?: number, splitRight = false) => {
       const safeKey = encodeURIComponent(spillUri);
       setTabsState(prev =>
         openTab(
@@ -499,11 +555,30 @@ export default function IdeWorkbenchShell() {
             anchor: spillUri,
             ...(typeof totalRows === 'number' ? { badge: `${totalRows} 行` } : {}),
           },
-          { pin: true },
+          { pin: true, group: splitRight ? 'secondary' : undefined },
         ),
       );
     },
     [],
+  );
+
+  const handleToggleLockSection = useCallback(
+    (sectionId: string) => {
+      if (!sectionId) return;
+      const secTitle = report.report.find(s => s.id === sectionId)?.title ?? sectionId;
+      setLockedSectionIds(prev => {
+        const next = new Set(prev);
+        if (next.has(sectionId)) {
+          next.delete(sectionId);
+          showToast(`已解除“${secTitle}”章节锁定保护。`);
+        } else {
+          next.add(sectionId);
+          showToast(`已锁定“${secTitle}”，后续全文骨架重塑或扩写将自动保留本节。`);
+        }
+        return next;
+      });
+    },
+    [report.report, showToast],
   );
 
   // Sync URL hash deep links (#services, #workspace, #research/<stage>, #editor, #analysis, etc.)
@@ -924,19 +999,65 @@ export default function IdeWorkbenchShell() {
   const isSignedIn = Boolean(session?.authenticated);
   const csrfToken = session?.csrfToken ?? null;
 
-  // Send message to autonomous Agent workflow
+  // Send message to autonomous Agent workflow (with 3-second Brief Contract interception for open-ended topics)
   const handleSendMessage = useCallback(
-    async (prompt: string, attachments: readonly EvixChatAttachment[]) => {
-      const userMsgId = `u-${Date.now().toString(36)}`;
-      setMessages(prev => [
-        ...prev,
-        {
-          id: userMsgId,
-          role: 'user',
-          text: prompt || `已附加 ${attachments.length} 个文件，请解析并生成工作区候选变更。`,
-          attachments: [...attachments],
-        },
-      ]);
+    async (
+      prompt: string,
+      attachments: readonly EvixChatAttachment[],
+      extraOptions?: {
+        bypassBriefCard?: boolean;
+        appendUserMessage?: boolean;
+        mode?: 'fast-rich' | 'deep-llm';
+        archetypeId?: string;
+        customTitle?: string;
+        selectionContext?: IdeSelectionContext;
+      },
+    ) => {
+      const shouldAppendUser = extraOptions?.appendUserMessage ?? true;
+      if (shouldAppendUser) {
+        const userMsgId = `u-${Date.now().toString(36)}`;
+        setMessages(prev => [
+          ...prev,
+          {
+            id: userMsgId,
+            role: 'user',
+            text: prompt || `已附加 ${attachments.length} 个文件，请解析并生成工作区候选变更。`,
+            attachments: [...attachments],
+          },
+        ]);
+      }
+
+      const isStarterWorkspace =
+        currentSnapshot.report.title === '我的市场调查研究' && !currentSnapshot.dataset;
+
+      if (
+        !extraOptions?.bypassBriefCard &&
+        !extraOptions?.selectionContext &&
+        shouldShowBriefContractCard(prompt, attachments.length, isStarterWorkspace)
+      ) {
+        const cleanDefaultTitle = prompt
+          .trim()
+          .replace(/^(?:帮我做|请帮我做|帮我写|我想做|围绕|关于|针对|做一份|写一篇|起草一份)\s*/u, '')
+          .replace(/(?:的调查研究|调查报告|市场调查|全流程成稿)$/u, '')
+          .replace(/[“”"'【】「」『』]/gu, '')
+          .trim()
+          .slice(0, 46);
+        const briefMsgId = `brief-${Date.now().toString(36)}`;
+        setMessages(prev => [
+          ...prev,
+          {
+            id: briefMsgId,
+            role: 'assistant',
+            text: '已为你匹配课题双段标题与国赛六大高分论证母型。确认下方定调契约后即可一键生成 43 节满血实证报告（含 91 幅矢量图表与 54 项统计模型），也可切换为普通问答：',
+            briefContract: {
+              rawPrompt: prompt.trim(),
+              defaultTitle: cleanDefaultTitle || prompt.trim().slice(0, 42),
+              status: 'pending',
+            },
+          },
+        ]);
+        return;
+      }
 
       // Read text of stashed local CSV/JSON files
       const inputFiles: IdeAgentInputFile[] = [];
@@ -974,9 +1095,19 @@ export default function IdeWorkbenchShell() {
           canCallBackendHarness: isSignedIn,
           isSignedIn,
           csrfToken,
+          mode: extraOptions?.mode,
+          lockedSectionIds,
+          archetypeId: extraOptions?.archetypeId,
+          customTitle: extraOptions?.customTitle,
+          selectionContext: extraOptions?.selectionContext,
           onProgress: step => setLiveStep(step),
           signal: ctl.signal,
         });
+
+        const isFastFullPipeline =
+          extraOptions?.mode !== 'deep-llm' &&
+          !extraOptions?.selectionContext &&
+          Boolean(result.candidate && /@全流程成稿/u.test(prompt));
 
         const assistantId = `a-${Date.now().toString(36)}`;
         setMessages(prev => [
@@ -988,6 +1119,7 @@ export default function IdeWorkbenchShell() {
             steps: result.steps,
             elapsedMs: result.elapsedMs,
             harnessTelemetry: result.harnessTelemetry,
+            canDeepExpand: isFastFullPipeline,
             changeSet: result.changeSet,
             changeSetStatus: result.changeSet && result.changeSet.totalChanged > 0 ? 'pending' : undefined,
           },
@@ -1018,7 +1150,145 @@ export default function IdeWorkbenchShell() {
         abortRunRef.current = null;
       }
     },
-    [currentSnapshot, projectId, isSignedIn, csrfToken],
+    [currentSnapshot, projectId, isSignedIn, csrfToken, lockedSectionIds],
+  );
+
+  const handleConfirmBriefContract = useCallback(
+    (
+      messageId: string,
+      decision: {
+        rawPrompt: string;
+        customTitle: string;
+        archetypeId: string;
+        mode: 'fast-rich' | 'deep-llm';
+      },
+    ) => {
+      setMessages(prev =>
+        prev.map(m =>
+          m.id === messageId && m.briefContract
+            ? { ...m, briefContract: { ...m.briefContract, status: 'confirmed' } }
+            : m,
+        ),
+      );
+      void handleSendMessage(`@全流程成稿 ${decision.rawPrompt}`, [], {
+        bypassBriefCard: true,
+        appendUserMessage: false,
+        customTitle: decision.customTitle,
+        archetypeId: decision.archetypeId,
+        mode: decision.mode,
+      });
+    },
+    [handleSendMessage],
+  );
+
+  const handleFallbackBriefToQa = useCallback(
+    (messageId: string, rawPrompt: string) => {
+      setMessages(prev =>
+        prev.map(m =>
+          m.id === messageId && m.briefContract
+            ? { ...m, briefContract: { ...m.briefContract, status: 'qa-only' } }
+            : m,
+        ),
+      );
+      void handleSendMessage(rawPrompt, [], {
+        bypassBriefCard: true,
+        appendUserMessage: false,
+      });
+    },
+    [handleSendMessage],
+  );
+
+  const handleDeepExpandReport = useCallback(() => {
+    focusAgentComposer();
+    void handleSendMessage(
+      '@深度学术扩写 请对当前报告所有未锁定章节执行深度逐章学术扩写与文献边界核验',
+      [],
+      {
+        bypassBriefCard: true,
+        mode: 'deep-llm',
+      },
+    );
+  }, [focusAgentComposer, handleSendMessage]);
+
+  const handlePaperSelectionAction = useCallback(
+    (selection: PaperSelectionAction) => {
+      if (selection.action === 'annotate') {
+        const nextAnn: PaperAnnotation = {
+          id: `ann-${Date.now().toString(36)}`,
+          sectionId: selection.sectionId,
+          quote: selection.text.slice(0, 180),
+          note: '待结合实证统计口径与因果边界复核',
+          status: 'open',
+        };
+        setPaperAnnotations(prev => [...prev, nextAnn]);
+        showToast('已在 A4 页边添加批注标记，也可划词点击“学术改写”或“去模板味”直接局部精修。');
+        return;
+      }
+      focusAgentComposer();
+      const actionTitle =
+        selection.action === 'qa'
+          ? '评委质询'
+          : selection.action === 'deai'
+            ? '去模板味'
+            : '学术改写';
+      const snippet = selection.text.trim().slice(0, 56);
+      void handleSendMessage(
+        `纸面局部${actionTitle}：“${snippet}${selection.text.trim().length > 56 ? '…' : ''}”`,
+        [],
+        {
+          bypassBriefCard: true,
+          selectionContext: {
+            sectionId: selection.sectionId,
+            text: selection.text,
+            action: selection.action,
+          },
+        },
+      );
+    },
+    [focusAgentComposer, handleSendMessage, showToast],
+  );
+
+  const handleCatalogEvidenceJump = useCallback(
+    (targetAttr: 'xref' | 'cite', targetId: string) => {
+      if (targetAttr === 'cite') {
+        openPath(VIRTUAL_FILE_PATHS.references, {
+          pin: true,
+          splitRight: true,
+          anchor: targetId,
+        });
+        showToast('已在右侧分栏打开参考文献库溯源对应引证条目。');
+        return;
+      }
+      if (targetId.startsWith('spill://')) {
+        openSpillViewerTab(targetId, '统计归档详表', undefined, true);
+        showToast('已在右侧分栏打开长表无损归档详表。');
+        return;
+      }
+      let matchedEvidenceId = targetId;
+      for (const sec of report.report) {
+        const hitBlock = (sec.blocks ?? []).find(
+          b => b.id === targetId || b.evidenceId === targetId,
+        );
+        if (hitBlock?.evidenceId) {
+          matchedEvidenceId = hitBlock.evidenceId;
+          break;
+        }
+      }
+      const spills = listSpillDescriptors();
+      const matchedSpill = spills.find(sp => sp.snapshotId === matchedEvidenceId);
+      if (matchedSpill) {
+        openSpillViewerTab(matchedSpill.uri, matchedSpill.title, matchedSpill.totalRows, true);
+        showToast(`已在右侧分栏打开关联归档详表“${matchedSpill.title}”。`);
+        return;
+      }
+      openPath(VIRTUAL_FILE_PATHS.models, {
+        pin: true,
+        splitRight: true,
+        anchor: matchedEvidenceId,
+      });
+      showToast('已在右侧分栏打开统计模型快照溯源对应图表证据。');
+    },
+    [openPath, openSpillViewerTab, report.report, showToast],
   );
 
   const handleSelectCommand = useCallback(
@@ -1053,8 +1323,23 @@ export default function IdeWorkbenchShell() {
           void handleSendMessage(
             '@国赛范文骨架 请匹配最适获奖论证母型，重塑当前报告五步摘要、章节过渡桥、表文叙事节奏与四要素对策',
             [],
+            { bypassBriefCard: true },
           );
           break;
+        case 'search-verified-literature':
+          focusAgentComposer();
+          void handleSendMessage(
+            '@选题与文献 请围绕当前研究课题检索经核验学术文献并织入 GB/T 7714 顺序编码引证',
+            [],
+            { bypassBriefCard: true },
+          );
+          break;
+        case 'toggle-lock-section': {
+          const activeReportTab = tabsState.primary.tabs.find(t => t.kind === 'report');
+          const targetSectionId = activeReportTab?.anchor ?? report.report[0]?.id;
+          if (targetSectionId) handleToggleLockSection(targetSectionId);
+          break;
+        }
         case 'mount-local-folder':
           void handleMountLocalFolder();
           break;
@@ -1107,6 +1392,9 @@ export default function IdeWorkbenchShell() {
       openPinnedByPath,
       focusAgentComposer,
       handleSendMessage,
+      handleToggleLockSection,
+      tabsState.primary.tabs,
+      report.report,
       handleMountLocalFolder,
       handlePullLocalFolder,
       passedChecks,
@@ -1375,6 +1663,9 @@ export default function IdeWorkbenchShell() {
                     onOpenSpillRef={(ref: IdeSpillDescriptor) =>
                       openSpillViewerTab(ref.uri, ref.title, ref.totalRows)
                     }
+                    onConfirmBriefContract={handleConfirmBriefContract}
+                    onFallbackBriefToQa={handleFallbackBriefToQa}
+                    onDeepExpandUnlocks={handleDeepExpandReport}
                   />
                 ) : (
                   <IdeExplorerPane
@@ -1445,7 +1736,7 @@ export default function IdeWorkbenchShell() {
                 }
                 onRunPrompt={promptText => {
                   focusAgentComposer();
-                  void handleSendMessage(promptText, []);
+                  void handleSendMessage(promptText, [], { bypassBriefCard: true });
                 }}
                 onApplyArtifact={applyArtifact}
                 onOpenLibraryHub={() => openPinnedByPath(lastLibraryPathRef.current, { pin: true })}
@@ -1465,16 +1756,42 @@ export default function IdeWorkbenchShell() {
                 onAcceptAllDiff={() => handleAcceptAllChangeSet()}
                 onAcceptSingleDiff={handleAcceptSingleDiff}
                 onDiscardDiff={handleDiscardDiff}
+                lockedSectionIds={lockedSectionIds}
+                onToggleLockSection={handleToggleLockSection}
+                paperAnnotations={paperAnnotations}
+                onPaperSelectionAction={handlePaperSelectionAction}
+                onCatalogEvidenceJump={handleCatalogEvidenceJump}
+                onDeepExpandReport={handleDeepExpandReport}
               />
 
               {problemsOpen && (
                 <IdeProblemsDrawer
                   problems={problems}
+                  running={running}
                   onSelectProblem={problem => {
                     openPath(problem.targetPath, {
                       pin: true,
                       anchor: problem.targetAnchor,
                     });
+                  }}
+                  onQuickFixProblem={problem => {
+                    if (!problem.quickFixPrompt) return;
+                    focusAgentComposer();
+                    void handleSendMessage(problem.quickFixPrompt, [], { bypassBriefCard: true });
+                  }}
+                  onBatchQuickFix={fixable => {
+                    const labels = fixable
+                      .slice(0, 5)
+                      .map(p => p.label)
+                      .join('、');
+                    const needsFullPipeline = fixable.some(p =>
+                      p.quickFixPrompt?.startsWith('@全流程成稿'),
+                    );
+                    const batchPrompt = needsFullPipeline
+                      ? `@全流程成稿 请批量补齐实证模型、原生矢量图表、规范文献与双卷附录，重点修复：${labels}`
+                      : `@国赛范文骨架 请针对体检待改进项（${labels}）执行批量骨架精修、边界补齐与规范对齐`;
+                    focusAgentComposer();
+                    void handleSendMessage(batchPrompt, [], { bypassBriefCard: true });
                   }}
                   onClose={() => setProblemsOpen(false)}
                 />

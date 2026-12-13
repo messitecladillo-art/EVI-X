@@ -31,6 +31,16 @@ const ComposerAttachmentBar = dynamic(
   () => import('@/components/agent/ComposerAttachmentBar'),
   { ssr: false },
 );
+const IdeResearchBriefCard = dynamic(() => import('./IdeResearchBriefCard'), {
+  ssr: false,
+});
+
+export type IdeBriefContractSpec = {
+  rawPrompt: string;
+  defaultTitle: string;
+  defaultArchetypeId?: string;
+  status: 'pending' | 'confirmed' | 'qa-only';
+};
 
 export type IdeChatMessage = {
   id: string;
@@ -40,6 +50,8 @@ export type IdeChatMessage = {
   steps?: IdeAgentStepTrace[];
   elapsedMs?: number;
   harnessTelemetry?: IdeHarnessTelemetry;
+  briefContract?: IdeBriefContractSpec;
+  canDeepExpand?: boolean;
   changeSet?: WorkspaceChangeSet | null;
   changeSetStatus?: 'pending' | 'accepted' | 'discarded';
 };
@@ -62,6 +74,17 @@ type Props = {
   onReviewChangeSet: (messageId: string, focusPath?: string) => void;
   onAcceptAllChangeSet: (messageId: string) => void;
   onOpenSpillRef?: (ref: IdeSpillDescriptor) => void;
+  onConfirmBriefContract?: (
+    messageId: string,
+    decision: {
+      rawPrompt: string;
+      customTitle: string;
+      archetypeId: string;
+      mode: 'fast-rich' | 'deep-llm';
+    },
+  ) => void;
+  onFallbackBriefToQa?: (messageId: string, rawPrompt: string) => void;
+  onDeepExpandUnlocks?: () => void;
 };
 
 function formatSeconds(ms?: number): string {
@@ -87,6 +110,9 @@ export default function IdeAgentPane({
   onReviewChangeSet,
   onAcceptAllChangeSet,
   onOpenSpillRef,
+  onConfirmBriefContract,
+  onFallbackBriefToQa,
+  onDeepExpandUnlocks,
 }: Props) {
   const [draft, setDraft] = useState('');
   const [dropActive, setDropActive] = useState(false);
@@ -374,6 +400,20 @@ export default function IdeAgentPane({
 
                 <p className={styles.msgBody}>{msg.text}</p>
 
+                {msg.briefContract && (
+                  <IdeResearchBriefCard
+                    rawPrompt={msg.briefContract.rawPrompt}
+                    defaultTitle={msg.briefContract.defaultTitle}
+                    defaultArchetypeId={msg.briefContract.defaultArchetypeId}
+                    status={msg.briefContract.status}
+                    disabled={running}
+                    onConfirm={decision => onConfirmBriefContract?.(msg.id, decision)}
+                    onQuestionOnly={() =>
+                      onFallbackBriefToQa?.(msg.id, msg.briefContract!.rawPrompt)
+                    }
+                  />
+                )}
+
                 {msg.harnessTelemetry && (
                   <div className={styles.harnessStrip} data-testid="ide-harness-strip">
                     <div className={styles.harnessBadges}>
@@ -470,6 +510,17 @@ export default function IdeAgentPane({
                       </button>
                     </div>
                   </div>
+                )}
+
+                {msg.canDeepExpand && onDeepExpandUnlocks && (
+                  <button
+                    type="button"
+                    className={styles.deepExpandCtaBtn}
+                    disabled={running}
+                    onClick={onDeepExpandUnlocks}
+                  >
+                    ✨ 深度扩写未锁定章节
+                  </button>
                 )}
               </div>
             );

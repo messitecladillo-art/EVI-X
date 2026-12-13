@@ -89,8 +89,8 @@ test('split pane opens secondary group, manages focus, and collapses automatical
   assert.equal(state.focusedGroup, 'primary');
 });
 
-test('IDE_SKILLS, matchAtMentions, and Command Palette cover 9 skills, files, chapters, and > command mode', () => {
-  assert.equal(IDE_SKILLS.length, 9);
+test('IDE_SKILLS, matchAtMentions, and Command Palette cover 10 skills, files, chapters, and > command mode', () => {
+  assert.equal(IDE_SKILLS.length, 10);
   for (const skill of IDE_SKILLS) {
     assert.ok(skill.mention.startsWith('@'));
     assert.doesNotMatch(skill.description, /[【】「」『』]|ReAct|EpistemicGraph|BYOK|Bento|Atypica|沙盒|算子|DAG/u);
@@ -106,6 +106,9 @@ test('IDE_SKILLS, matchAtMentions, and Command Palette cover 9 skills, files, ch
 
   const skillHits = matchAtMentions('全流程', tree.files, report.report);
   assert.ok(skillHits.some(h => h.kind === 'skill' && h.label === '@全流程成稿'));
+
+  const litHits = matchAtMentions('文献', tree.files, report.report);
+  assert.ok(litHits.some(h => h.kind === 'skill' && h.label === '@选题与文献'));
 
   const awardHits = matchAtMentions('范文骨架', tree.files, report.report);
   assert.ok(awardHits.some(h => h.kind === 'skill' && h.label === '@国赛范文骨架'));

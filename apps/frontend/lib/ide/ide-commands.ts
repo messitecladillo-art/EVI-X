@@ -23,6 +23,13 @@ export const IDE_SKILLS: readonly IdeSkillDef[] = [
     samplePrompt: '@全流程成稿 请基于当前数据完成四阶清洗、统计建模并生成报告候选稿',
   },
   {
+    id: 'literature',
+    mention: '@选题与文献',
+    label: '选题与文献',
+    description: '检索并核验符合 GB/T 7714 规范的学术文献，自动织入正文顺序编码引证',
+    samplePrompt: '@选题与文献 请围绕当前课题检索核心学术文献并织入文献述评引证',
+  },
+  {
     id: 'questionnaire',
     mention: '@问卷设计',
     label: '问卷设计',
@@ -102,6 +109,8 @@ export type IdeCommandActionId =
   | 'open-library-exam'
   | 'open-artifact-shelf'
   | 'apply-award-skeleton'
+  | 'search-verified-literature'
+  | 'toggle-lock-section'
   | 'mount-local-folder'
   | 'sync-local-folder'
   | 'run-audit'
@@ -266,6 +275,20 @@ export function buildCommandPaletteItems(
       action: 'apply-award-skeleton',
       label: '套用国赛获奖范文论证骨架与去模板味精修',
       detail: '匹配 205 篇国奖六大论证母型，重塑五步单页摘要、章节悬念桥与四要素对策',
+    },
+    {
+      id: 'cmd:search-verified-literature',
+      mode: 'command',
+      action: 'search-verified-literature',
+      label: '检索经核验学术文献并织入 GB/T 7714 引证',
+      detail: '围绕当前研究主题检索规范参考文献、更新 references.bib.json 并织入正文角标',
+    },
+    {
+      id: 'cmd:toggle-lock-section',
+      mode: 'command',
+      action: 'toggle-lock-section',
+      label: '锁定或解锁当前报告章节（防改写保护）',
+      detail: '保护已定稿章节在后续整篇润色、骨架重塑或扩写中保持零改动',
     },
     {
       id: 'cmd:open-library-resources',

@@ -432,9 +432,17 @@ function summarizeVerifiedQualityAnchor(
 
   const mechParts: string[] = [];
   if (ols) {
-    const r2 = ols.metrics.find(m => m.label === '调整后 R²' || m.label === 'R²')?.value;
+    const metricR2 = ols.metrics.find(m => m.label === '调整后 R²' || m.label === 'R²')?.value;
+    const noteProbe = `${ols.receipt?.interpretation ?? ''} ${(ols.warnings ?? []).join(' ')}`;
+    const interpMatch = /调整后\s*R²\s*=\s*([0-9.]+)/u.exec(noteProbe);
+    const r2Text =
+      typeof metricR2 === 'number'
+        ? formatStat(metricR2, 3)
+        : interpMatch
+          ? interpMatch[1]
+          : null;
     mechParts.push(
-      `多元线性回归模型（n = ${ols.n}${typeof r2 === 'number' ? `，调整后 R² = ${formatStat(r2, 3)}` : ''}）识别出核心自变量的稳健偏效应`,
+      `多元线性回归模型（n = ${ols.n}${r2Text ? `，调整后 R² = ${r2Text}` : ''}）识别出核心自变量的稳健偏效应`,
     );
   }
   if (ipaSnap) {
@@ -503,26 +511,58 @@ function buildFiveStepSinglePageAbstract(
   return { body: assembled, excisedCount: cleaned.count };
 }
 
+function extractNamedClusterPersonas(
+  report: EditorContent,
+  results: readonly ResultSnapshot[],
+): string[] {
+  const found = new Set<string>();
+  for (const r of results) {
+    if (r.method === 'kmeans' || r.method === 'cluster' || /聚类|分群/u.test(r.title)) {
+      for (const row of r.rows) {
+        const cell = String(row[0] ?? '').trim();
+        if (cell && (cell.includes('类') || cell.includes('型') || cell.includes('群') || cell.includes('组'))) {
+          found.add(cell);
+        }
+      }
+    }
+  }
+  const personaRe =
+    /第\s*[1-6一二三四五六]\s*类(?:\s*[（(][\u4e00-\u9fa5]{2,12}[）)])?|[\u4e00-\u9fa5]{2,8}(?:刚需|敏感|活跃|低评|高评|观望|保守|引领|依从|流失|体验|偏好|驱动|谨慎|品质|实用|价格|价值)(?:型|组|群)/gu;
+  for (const sec of report.report) {
+    if (!/聚类|分群|画像|细分/u.test(sec.title) && !/K-?means|聚类/iu.test(sectionProseText(sec))) continue;
+    for (const m of sectionProseText(sec).matchAll(personaRe)) {
+      if (m[0]) found.add(m[0]);
+      if (found.size >= 4) break;
+    }
+  }
+  return [...found].slice(0, 3);
+}
+
 function buildFourElementActionBody(
   existingBody: string,
   archetype: AwardCorpusArchetype,
   findings: readonly ResearchFinding[],
   hasCausalDesign: boolean,
+  clusterPersonas: readonly string[] = [],
 ): { body: string; excisedCount: number } {
   const baseCleaned = exciseClichesAndRestrainCausality(stripTemplateHints(existingBody), hasCausalDesign);
+  const personaAnchor =
+    clusterPersonas.length > 0
+      ? `（重点面向${clusterPersonas.join('、')}开展分层靶向与差异化分群施策）`
+      : '（分层靶向与差异化分群施策）';
 
   const items: string[] = [];
   if (findings.length > 0) {
     findings.slice(0, 3).forEach((finding, idx) => {
       const pillar = archetype.actionPillars[idx % archetype.actionPillars.length];
       items.push(
-        `${idx + 1}. 锚定“${finding.title}”开展分层靶向与差异化分群施策。实证依据：${finding.interpretation} 牵头主体：${pillar.owner}。干预动作：${finding.action || pillar.action}。评估与止损边界：${pillar.metricAndStopLoss}。`,
+        `${idx + 1}. 锚定“${finding.title}”实施靶向改进${idx === 0 ? personaAnchor : '（差异化分群施策）'}。实证依据：${finding.interpretation} 牵头主体：${pillar.owner}。干预动作：${finding.action || pillar.action}。评估与止损边界：${pillar.metricAndStopLoss}。`,
       );
     });
   } else {
     archetype.actionPillars.forEach((pillar, idx) => {
       items.push(
-        `${idx + 1}. ${pillar.target}（分层靶向与差异化分群施策）。实证依据锚点：对应前文高权重薄弱维度与子群异质性检验结果。牵头执行主体：${pillar.owner}。具体干预动作：${pillar.action}。试点复测指标与止损边界：${pillar.metricAndStopLoss}。`,
+        `${idx + 1}. ${pillar.target}${idx === 0 ? personaAnchor : '（分层靶向与差异化分群施策）'}。实证依据锚点：对应前文高权重薄弱维度与子群异质性检验结果。牵头执行主体：${pillar.owner}。具体干预动作：${pillar.action}。试点复测指标与止损边界：${pillar.metricAndStopLoss}。`,
       );
     });
   }
@@ -542,6 +582,44 @@ function buildFourElementActionBody(
   return { body: merged.slice(0, EDITOR_LIMITS.body), excisedCount: baseCleaned.count };
 }
 
+function polishSectionBlocksInPlace(
+  sec: ReportSection,
+  hasCausalDesign: boolean,
+): { nextSection: ReportSection; excisedCount: number } {
+  let count = 0;
+  let nextBody = sec.body;
+  if (sec.body.trim()) {
+    const cleanedBody = exciseClichesAndRestrainCausality(sec.body, hasCausalDesign);
+    nextBody = cleanedBody.text;
+    count += cleanedBody.count;
+  }
+  if (!sec.blocks || sec.blocks.length === 0) {
+    return { nextSection: nextBody === sec.body ? sec : { ...sec, body: nextBody }, excisedCount: count };
+  }
+  let blocksMutated = false;
+  const nextBlocks = sec.blocks.map(b => {
+    if (b.kind !== 'paragraph' && b.kind !== 'callout') return b;
+    const cleaned = exciseClichesAndRestrainCausality(b.text, hasCausalDesign);
+    if (cleaned.count > 0 || cleaned.text !== b.text) {
+      count += cleaned.count;
+      blocksMutated = true;
+      return { ...b, text: cleaned.text };
+    }
+    return b;
+  });
+  if (!blocksMutated && nextBody === sec.body) {
+    return { nextSection: sec, excisedCount: count };
+  }
+  return {
+    nextSection: {
+      ...sec,
+      body: nextBody,
+      blocks: nextBlocks,
+    },
+    excisedCount: count,
+  };
+}
+
 function extractPromptTopicHint(prompt: string): string {
   const quoted = /[“"]([^”"\n]{4,32})[”"]/u.exec(prompt);
   if (quoted && !quoted[1].includes('母型')) {
@@ -554,6 +632,12 @@ function extractPromptTopicHint(prompt: string): string {
   return '';
 }
 
+export type ForgeAwardSkeletonOptions = {
+  lockedSectionIds?: ReadonlySet<string>;
+  archetypeId?: string;
+  customTitle?: string;
+};
+
 export type ForgedAwardSkeletonResult = {
   nextReport: EditorContent;
   archetype: AwardCorpusArchetype;
@@ -565,46 +649,83 @@ export type ForgedAwardSkeletonResult = {
 export function forgeNationalAwardSkeletonReport(
   report: EditorContent,
   prompt: string,
+  options?: ForgeAwardSkeletonOptions,
 ): ForgedAwardSkeletonResult {
-  const combinedProbe = `${prompt || ''} ${report.title || ''} ${report.subtitle || ''}`.trim();
+  const lockedIds = options?.lockedSectionIds;
+  const combinedProbe = `${options?.archetypeId ?? ''} ${options?.customTitle ?? ''} ${prompt || ''} ${report.title || ''} ${report.subtitle || ''}`.trim();
   const archetype = matchAwardArchetype(combinedProbe);
 
   const fullTextProbe = report.report.map(sec => sectionProseText(sec)).join('\n');
   const hasCausalDesign = CAUSAL_IDENTIFICATION_DECLARED_RE.test(fullTextProbe);
+  const isRichEmpiricalReport =
+    report.report.length >= 16 || report.report.some(s => (s.blocks?.length ?? 0) > 0);
 
   const topicHint = extractPromptTopicHint(prompt);
-  let nextTitle = normalizePaperProse(report.title).trim() || '我的市场调查研究';
-  if (nextTitle === '我的市场调查研究' && topicHint) {
+  let nextTitle = normalizePaperProse(options?.customTitle?.trim() || report.title).trim() || '我的市场调查研究';
+  let nextSubtitle = normalizePaperProse(report.subtitle || '').trim();
+  let dualTitleApplied = false;
+
+  if (options?.customTitle?.trim()) {
+    const rawCustom = normalizePaperProse(options.customTitle.trim());
+    const splitIdx = rawCustom.indexOf('——');
+    if (splitIdx > 0) {
+      nextTitle = rawCustom.slice(0, splitIdx).trim().slice(0, 120);
+      nextSubtitle = `——${rawCustom.slice(splitIdx + 2).trim()}`.slice(0, 140);
+      dualTitleApplied = true;
+    } else {
+      nextTitle = rawCustom.slice(0, 120);
+    }
+  } else if (nextTitle === '我的市场调查研究' && topicHint) {
     nextTitle = normalizePaperProse(`${topicHint}市场调查研究`).slice(0, 120);
   }
 
   const hasDualInTitle = nextTitle.includes('——');
   const hasAcademicSubtitle =
-    Boolean(report.subtitle?.trim()) &&
-    report.subtitle.trim() !== '研究报告 · 写作草稿' &&
-    /(?:——|基于|视角|实证|抽样|调查研究)/u.test(report.subtitle);
+    Boolean(nextSubtitle) &&
+    nextSubtitle !== '研究报告 · 写作草稿' &&
+    /(?:——|基于|视角|实证|抽样|调查研究)/u.test(nextSubtitle);
 
-  let nextSubtitle = normalizePaperProse(report.subtitle || '').trim();
-  let dualTitleApplied = false;
   if (!hasDualInTitle && !hasAcademicSubtitle) {
     nextSubtitle = normalizePaperProse(`——${archetype.subtitleScope}`).slice(0, 140);
     dualTitleApplied = true;
-  } else if (prompt.includes(archetype.name) && !nextSubtitle.includes(archetype.subtitleScope)) {
+  } else if (
+    !isRichEmpiricalReport &&
+    prompt.includes(archetype.name) &&
+    !nextSubtitle.includes(archetype.subtitleScope)
+  ) {
     nextSubtitle = normalizePaperProse(`——${archetype.subtitleScope}`).slice(0, 140);
     dualTitleApplied = true;
   }
 
   const results = report.quality?.results ?? [];
   const findings = report.quality?.findings ?? [];
+  const clusterPersonas = extractNamedClusterPersonas(report, results);
   let totalExcised = 0;
 
   const nextSections: ReportSection[] = report.report.map(sec => {
+    if (lockedIds?.has(sec.id)) {
+      return sec;
+    }
+
     const part = reportPart(sec.title);
     if (part === 'abstract') {
+      const existingAbsText = sectionProseText(sec).trim();
+      const hasRichVerifiedAbstract =
+        isRichEmpiricalReport &&
+        existingAbsText.length >= 360 &&
+        !STARTER_BOILERPLATE_RE.test(existingAbsText) &&
+        /(?:R²|R\^\{?2\}?|Cronbach|样本|关键词)/u.test(existingAbsText);
+
+      if (hasRichVerifiedAbstract || (sec.blocks && sec.blocks.length > 0)) {
+        const polished = polishSectionBlocksInPlace(sec, hasCausalDesign);
+        totalExcised += polished.excisedCount;
+        return polished.nextSection;
+      }
+
       const built = buildFiveStepSinglePageAbstract(
         nextTitle,
         archetype,
-        sectionProseText(sec),
+        existingAbsText,
         results,
         findings,
         hasCausalDesign,
@@ -614,17 +735,42 @@ export function forgeNationalAwardSkeletonReport(
     }
 
     if (part === 'references' || part === 'appendix') {
-      const cleanedRef = exciseClichesAndRestrainCausality(sec.body, hasCausalDesign);
-      totalExcised += cleanedRef.count;
-      return { ...sec, body: cleanedRef.text || sec.body };
+      const polished = polishSectionBlocksInPlace(sec, hasCausalDesign);
+      totalExcised += polished.excisedCount;
+      return polished.nextSection;
     }
 
-    if (/发现|建议|对策|结论|治理|方案/u.test(sec.title)) {
+    // Any multi-block empirical section (charts, tables, formulas + reading prose) is refined strictly in-place
+    // so zero exhibits, cross-references, or verified regression/cluster parameters are ever dropped.
+    if (sec.blocks && sec.blocks.length > 0) {
+      const polished = polishSectionBlocksInPlace(sec, hasCausalDesign);
+      totalExcised += polished.excisedCount;
+      return polished.nextSection;
+    }
+
+    // Preserve intentionally empty chapter-divider headings on multi-level rich reports (e.g., "一、绪论" above "1.1 ...").
+    if (isRichEmpiricalReport && !sec.body.trim()) {
+      return sec;
+    }
+
+    const isDesignOrMethodSection =
+      /调查方案|抽样方案|技术路线|研究设计|问卷|抽样|调查方法|研究方法|预调查|预调研/u.test(sec.title);
+    const isActionOrConclusionSection =
+      !isDesignOrMethodSection &&
+      /(?:发现|建议|对策|结论|治理路径|落地路径|干预方案|实施方案|行动建议|运营策略|施策)/u.test(sec.title);
+
+    if (isActionOrConclusionSection) {
+      if (isRichEmpiricalReport && sec.body.trim().length >= 160 && !STARTER_BOILERPLATE_RE.test(sec.body.trim())) {
+        const polished = polishSectionBlocksInPlace(sec, hasCausalDesign);
+        totalExcised += polished.excisedCount;
+        return polished.nextSection;
+      }
       const builtAction = buildFourElementActionBody(
         sectionProseText(sec),
         archetype,
         findings,
         hasCausalDesign,
+        clusterPersonas,
       );
       totalExcised += builtAction.excisedCount;
       return { ...sec, body: builtAction.body };
@@ -634,15 +780,21 @@ export function forgeNationalAwardSkeletonReport(
     const cleaned = exciseClichesAndRestrainCausality(stripped, hasCausalDesign);
     totalExcised += cleaned.count;
 
+    if (isRichEmpiricalReport && cleaned.text.length >= 120) {
+      return { ...sec, body: cleaned.text.slice(0, EDITOR_LIMITS.body) };
+    }
+
     if (/背景|问题|绪论|引言|破题/u.test(sec.title)) {
-      const lead = cleaned.text || `聚焦“${nextTitle}”，${archetype.openingTension}\n\n本研究严格限定调查地域、目标受众纳入标准与决策服务对象，构建从现实痛点到可量化指标的推演链条。`;
+      const lead =
+        cleaned.text ||
+        `聚焦“${nextTitle}”，${archetype.openingTension}\n\n本研究严格限定调查地域、目标受众纳入标准与决策服务对象，构建从现实痛点到可量化指标的推演链条。`;
       const bridged = lead.includes(archetype.backgroundBridge.slice(0, 14))
         ? lead
         : `${lead}\n\n${archetype.backgroundBridge}`;
       return { ...sec, body: normalizePaperProse(bridged).trim().slice(0, EDITOR_LIMITS.body) };
     }
 
-    if (/方案|问卷|抽样|设计|调查方法/u.test(sec.title)) {
+    if (isDesignOrMethodSection) {
       const lead =
         cleaned.text ||
         `围绕“${archetype.chapterLadder.slice(0, 3).join(' → ')}”论证阶梯，问卷依次设置资格甄别题、客观经历行为题、核心构念李克特量表及反向注意力质控题，并通过预调研检验信效度与作答时长分布。`;
@@ -681,4 +833,135 @@ export function forgeNationalAwardSkeletonReport(
     burstinessStd,
     dualTitleApplied,
   };
+}
+
+export function polishSingleSectionSelection(
+  report: EditorContent,
+  sectionId: string,
+  selectedText: string,
+  mode: 'rewrite' | 'deai',
+): {
+  nextReport: EditorContent;
+  excisedCount: number;
+  targetTitle: string;
+} {
+  const fullTextProbe = report.report.map(sec => sectionProseText(sec)).join('\n');
+  const hasCausalDesign = CAUSAL_IDENTIFICATION_DECLARED_RE.test(fullTextProbe);
+  const needle = selectedText.trim();
+  let excisedCount = 0;
+  let targetTitle = '';
+
+  const polishSnippet = (raw: string): string => {
+    const cleaned = exciseClichesAndRestrainCausality(raw, hasCausalDesign);
+    excisedCount += cleaned.count;
+    let out = cleaned.text;
+    if (mode === 'rewrite' && out === raw.trim()) {
+      // Enhance academic cadence & cross-sectional rigor without altering any numbers or inline citations
+      out = out
+        .replace(/我们可以看到[，,]?/gu, '实证观测显示，')
+        .replace(/可以看出[，,]?/gu, '由统计分布可知，')
+        .replace(/非常明显/gu, '呈现稳健统计差异')
+        .replace(/很大程度上/gu, '在显著统计水平上');
+      if (out === raw.trim() && !/横截面|统计关联|样本/u.test(out) && out.length < 400) {
+        out = `${out.replace(/[。.]$/u, '')}（该结论基于当前调查样本的横截面统计关联）。`;
+      }
+    } else if (mode === 'deai' && out === raw.trim()) {
+      out = out
+        .replace(/不仅如此[，,]?/gu, '进一步核查表明，')
+        .replace(/毫无疑问[，,]?/gu, '统计证据表明，')
+        .replace(/显而易见[，,]?/gu, '数据对比显示，');
+      if (out === raw.trim()) {
+        out = normalizePaperProse(out.replace(/，从而/gu, '；循此实证脉络，'));
+        if (out === raw.trim() && out.length >= 8) {
+          out = `${out.replace(/[。.]$/u, '')}；该观测结果与样本子群分布相互印证。`;
+        }
+      }
+    }
+    return normalizePaperProse(out).trim();
+  };
+
+  const nextSections = report.report.map(sec => {
+    if (sec.id !== sectionId) return sec;
+    targetTitle = sec.title;
+
+    if (needle && sec.body.includes(needle)) {
+      const replaced = sec.body.replace(needle, polishSnippet(needle));
+      return { ...sec, body: replaced.slice(0, EDITOR_LIMITS.body) };
+    }
+
+    if (needle && sec.blocks && sec.blocks.length > 0) {
+      let hitBlock = false;
+      const updatedBlocks = sec.blocks.map(b => {
+        if ((b.kind === 'paragraph' || b.kind === 'callout') && b.text.includes(needle)) {
+          hitBlock = true;
+          return { ...b, text: b.text.replace(needle, polishSnippet(needle)) };
+        }
+        return b;
+      });
+      if (hitBlock) {
+        return { ...sec, blocks: updatedBlocks };
+      }
+    }
+
+    // Fallback: polish only this target section in-place
+    const polished = polishSectionBlocksInPlace(sec, hasCausalDesign);
+    excisedCount += polished.excisedCount;
+    if (polished.nextSection !== sec) return polished.nextSection;
+    if (sec.body.trim()) {
+      return { ...sec, body: polishSnippet(sec.body).slice(0, EDITOR_LIMITS.body) };
+    }
+    return sec;
+  });
+
+  return {
+    nextReport: parseEditorContent({ ...report, report: nextSections }),
+    excisedCount,
+    targetTitle: targetTitle || sectionId,
+  };
+}
+
+export function critiqueSelectedReportText(
+  report: EditorContent,
+  sectionId: string,
+  selectedText: string,
+): string {
+  const sec = report.report.find(s => s.id === sectionId);
+  const snippet = selectedText.trim() || (sec ? sectionProseText(sec).slice(0, 220) : '');
+  const fullTextProbe = report.report.map(s => sectionProseText(s)).join('\n');
+  const hasCausalDesign = CAUSAL_IDENTIFICATION_DECLARED_RE.test(fullTextProbe);
+
+  const findings: string[] = [];
+  if (!hasCausalDesign && /(?:导致了|决定了|显著提升了|彻底消除了|直接促使)/u.test(snippet)) {
+    findings.push(
+      '1. 横截面因果越界风险：当前段落出现强因果断言动词，但全文未声明工具变量、双重差分或随机对照识别设计。国赛评委极易追问内生性偏误，建议改写为“在统计上显著关联于”或“在控制混杂变量后显著预测了”。',
+    );
+  }
+  if (/(?:综上所述|总而言之|由此可见|值得注意的是|全方位|多措并举|组合拳|赋能|抓手|闭环)/u.test(snippet)) {
+    findings.push(
+      '2. 模板化套话痕迹：检出高频公文或生成式过渡套话，削弱了实证报告的学术锐度。建议直接使用“综合前文多维统计证据”或点明具体统计量与子群名称切入。',
+    );
+  }
+  if (/\d+(?:\.\d+)?%/u.test(snippet) && !/(?:n\s*=|样本|分母|有效)/iu.test(snippet)) {
+    findings.push(
+      '3. 比例分母可追溯性：段落引用了百分比数值，但未在同一语境交代对应有效样本分母（如全样本 n、实际体验子样本或多重响应总人次），答辩时需防范分母口径追问。',
+    );
+  }
+  if (/(?:p\s*[<=>]\s*0\.0\d)/iu.test(snippet) && !/(?:β|B\s*=|OR\s*=|ρ\s*=|r\s*=|效应量|区间|CI)/iu.test(snippet)) {
+    findings.push(
+      '4. 显著性与效应量配对：仅报告了 p 值显著性而未同步列出效应量或置信区间（大样本下微弱相关亦可能统计显著），建议补齐标准化系数、优势比或秩相关系数。',
+    );
+  }
+  if (findings.length === 0) {
+    findings.push(
+      '1. 学术表述与边界核查通过：所选段落未检出明显模板套话或横截面因果越界措辞，句式节奏较为稳健。',
+      '2. 评委答辩预案建议：若评委追问该段结论的稳健性，可结合异质性子群回归结果或四阶质控剔除敏感性对比予以应答。',
+    );
+  }
+
+  return [
+    `针对章节“${sec?.title ?? sectionId}”所选文本的国赛评委视角质询诊断：`,
+    `摘录片段：“${snippet.slice(0, 120)}${snippet.length > 120 ? '…' : ''}”`,
+    ...findings,
+    '提示：若需直接落笔修改该片段，可在纸面划词工具栏点击“学术改写”或“去模板味”，仅对该章节生成单节差异审阅。',
+  ].join('\n\n');
 }

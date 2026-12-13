@@ -13,6 +13,8 @@ import threading
 from types import SimpleNamespace
 from typing import Any, Iterator
 
+import httpx
+
 from application.services.autonomous_exhibits import build_planted_trap_benchmark
 from application.services.autonomous_recommendations import (
     export_registered_results,
@@ -1451,4 +1453,662 @@ def read_ide_spill_slice(
         "fieldPath": resolved_field,
         "snapshotId": snap_id,
         "summary": _clean_outbound(summary),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Module 5: Real Verified Academic Literature Search (Fixed HTTPS OpenAlex + 18 Curated Classics)
+# ---------------------------------------------------------------------------
+
+_OPENALEX_WORKS_URL = "https://api.openalex.org/works"
+_OPENALEX_MAX_RESPONSE_BYTES = 2_000_000
+
+_CONTROL_AND_SURROGATE_RE = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]+")
+_INLINE_HTML_TAG_RE = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]{0,24}(?:\s[^<>]{0,80})?>")
+_DOI_STRIP_PREFIX_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", re.IGNORECASE)
+_DOI_CANONICAL_RE = re.compile(r"^10\.\d{4,9}/[-._;()/:A-Za-z0-9]+$")
+_OPENALEX_WORK_URL_RE = re.compile(r"^https://openalex\.org/W\d+$")
+_SAFE_HTTP_URL_RE = re.compile(r"^https?://[^\s<>\"]+$")
+
+_REFERENCE_FIELD_LIMITS: dict[str, int] = {
+    "id": 80,
+    "title": 400,
+    "source": 200,
+    "publisher": 200,
+    "place": 80,
+    "year": 20,
+    "volume": 40,
+    "issue": 40,
+    "pages": 60,
+    "edition": 40,
+    "date": 20,
+    "accessed": 20,
+    "url": 1000,
+    "doi": 200,
+    "number": 80,
+    "text": 1000,
+    "locator": 200,
+}
+
+_ALLOWED_REFERENCE_TYPES = frozenset({"J", "M", "D", "C", "R", "N", "S", "EB/OL", "other"})
+
+# 18 100% genuine, verifiable academic classics & national standards (zero fabricated entries)
+_CURATED_VERIFIED_LITERATURE: tuple[dict[str, Any], ...] = (
+    {
+        "id": "ref-curated-cronbach-1951",
+        "type": "J",
+        "authors": ["Lee J. Cronbach"],
+        "title": "Coefficient alpha and the internal structure of tests",
+        "source": "Psychometrika",
+        "year": "1951",
+        "volume": "16",
+        "issue": "3",
+        "pages": "297-334",
+        "doi": "10.1007/BF02310555",
+        "url": "https://doi.org/10.1007/BF02310555",
+        "locator": "心理测量经典文献 · 内部一致性信度 α 检验",
+        "_keywords": ("信度", "量表", "李克特", "问卷", "内部一致性", "cronbach", "alpha", "reliability", "scale", "likert"),
+    },
+    {
+        "id": "ref-curated-kaiser-1974",
+        "type": "J",
+        "authors": ["Henry F. Kaiser"],
+        "title": "An index of factorial simplicity",
+        "source": "Psychometrika",
+        "year": "1974",
+        "volume": "39",
+        "issue": "1",
+        "pages": "31-36",
+        "doi": "10.1007/BF02291575",
+        "url": "https://doi.org/10.1007/BF02291575",
+        "locator": "多元统计经典文献 · KMO 抽样适切性与因子分析",
+        "_keywords": ("因子", "效度", "结构效度", "抽样适切", "问卷", "kmo", "factor", "efa", "validity"),
+    },
+    {
+        "id": "ref-curated-fornell-larcker-1981",
+        "type": "J",
+        "authors": ["Claes Fornell", "David F. Larcker"],
+        "title": "Evaluating structural equation models with unobservable variables and measurement error",
+        "source": "Journal of Marketing Research",
+        "year": "1981",
+        "volume": "18",
+        "issue": "1",
+        "pages": "39-50",
+        "doi": "10.1177/002224378101800104",
+        "url": "https://doi.org/10.1177/002224378101800104",
+        "locator": "营销研究方法经典 · 结构方程收敛效度 AVE 与区分效度",
+        "_keywords": ("结构方程", "潜变量", "收敛效度", "区分效度", "营销", "sem", "cfa", "ave", "construct"),
+    },
+    {
+        "id": "ref-curated-martilla-james-1977",
+        "type": "J",
+        "authors": ["John A. Martilla", "John C. James"],
+        "title": "Importance-performance analysis",
+        "source": "Journal of Marketing",
+        "year": "1977",
+        "volume": "41",
+        "issue": "1",
+        "pages": "77-79",
+        "doi": "10.1177/002224297704100112",
+        "url": "https://doi.org/10.1177/002224297704100112",
+        "locator": "市场调研方法经典 · 重要性与表现度四象限诊断",
+        "_keywords": ("满意度", "四象限", "重要度", "表现度", "服务改进", "消费", "ipa", "importance", "performance"),
+    },
+    {
+        "id": "ref-curated-kano-1984",
+        "type": "J",
+        "authors": ["Noriaki Kano", "Nobuhiko Seraku", "Fumio Takahashi", "Shin-ichi Tsuji"],
+        "title": "Attractive quality and must-be quality",
+        "source": "Journal of the Japanese Society for Quality Control",
+        "year": "1984",
+        "volume": "14",
+        "issue": "2",
+        "pages": "147-156",
+        "doi": "10.20684/quality.14.2_147",
+        "url": "https://doi.org/10.20684/quality.14.2_147",
+        "locator": "需求分类方法经典 · 魅力质量与必备属性双问分类",
+        "_keywords": ("需求", "产品功能", "魅力属性", "必备属性", "痛点", "家电", "kano", "quality", "feature"),
+    },
+    {
+        "id": "ref-curated-rousseeuw-1987",
+        "type": "J",
+        "authors": ["Peter J. Rousseeuw"],
+        "title": "Silhouettes: A graphical aid to the interpretation and validation of cluster analysis",
+        "source": "Journal of Computational and Applied Mathematics",
+        "year": "1987",
+        "volume": "20",
+        "issue": "",
+        "pages": "53-65",
+        "doi": "10.1016/0377-0427(87)90125-7",
+        "url": "https://doi.org/10.1016/0377-0427(87)90125-7",
+        "locator": "分群建模经典文献 · 聚类轮廓系数与最优簇数判定",
+        "_keywords": ("聚类", "分群", "画像", "轮廓系数", "细分人群", "cluster", "kmeans", "silhouette", "segmentation"),
+    },
+    {
+        "id": "ref-curated-podsakoff-2003",
+        "type": "J",
+        "authors": ["Philip M. Podsakoff", "Scott B. MacKenzie", "Jeong-Yeon Lee", "Nathan P. Podsakoff"],
+        "title": "Common method biases in behavioral research: A critical review of the literature and recommended remedies",
+        "source": "Journal of Applied Psychology",
+        "year": "2003",
+        "volume": "88",
+        "issue": "5",
+        "pages": "879-903",
+        "doi": "10.1037/0021-9010.88.5.879",
+        "url": "https://doi.org/10.1037/0021-9010.88.5.879",
+        "locator": "问卷方法学经典 · 共同方法偏差检验与程序控制",
+        "_keywords": ("共同方法偏差", "自陈问卷", "质控", "偏差控制", "行为调查", "cmb", "harman", "bias", "survey"),
+    },
+    {
+        "id": "ref-curated-davis-1989",
+        "type": "J",
+        "authors": ["Fred D. Davis"],
+        "title": "Perceived usefulness, perceived ease of use, and user acceptance of information technology",
+        "source": "MIS Quarterly",
+        "year": "1989",
+        "volume": "13",
+        "issue": "3",
+        "pages": "319-340",
+        "doi": "10.2307/249008",
+        "url": "https://doi.org/10.2307/249008",
+        "locator": "技术采纳模型经典 · 感知有用性与感知易用性构念",
+        "_keywords": ("技术采纳", "数字", "智能", "感知易用", "感知有用", "平台", "软件", "tam", "acceptance", "digital"),
+    },
+    {
+        "id": "ref-curated-parasuraman-1988",
+        "type": "J",
+        "authors": ["A. Parasuraman", "Valarie A. Zeithaml", "Leonard L. Berry"],
+        "title": "SERVQUAL: A multiple-item scale for measuring consumer perceptions of service quality",
+        "source": "Journal of Retailing",
+        "year": "1988",
+        "volume": "64",
+        "issue": "1",
+        "pages": "12-40",
+        "doi": "",
+        "url": "https://psycnet.apa.org/record/1989-10632-001",
+        "locator": "服务质量量表经典 · 五维服务质量差距评估体系",
+        "_keywords": ("服务质量", "门店", "零售", "家政", "托育", "医疗", "餐饮", "servqual", "service", "retail"),
+    },
+    {
+        "id": "ref-curated-venkatesh-2003",
+        "type": "J",
+        "authors": ["Viswanath Venkatesh", "Michael G. Morris", "Gordon B. Davis", "Fred D. Davis"],
+        "title": "User acceptance of information technology: Toward a unified view",
+        "source": "MIS Quarterly",
+        "year": "2003",
+        "volume": "27",
+        "issue": "3",
+        "pages": "425-478",
+        "doi": "10.2307/30036540",
+        "url": "https://doi.org/10.2307/30036540",
+        "locator": "整合技术接受理论经典 · 绩效期望与社群影响调节",
+        "_keywords": ("采纳意愿", "智能工具", "科研", "数字疗法", "反诈", "使用意愿", "utaut", "technology", "adoption"),
+    },
+    {
+        "id": "ref-curated-gbt-7714-2015",
+        "type": "S",
+        "authors": ["中华人民共和国国家质量监督检验检疫总局", "中国国家标准化管理委员会"],
+        "title": "信息与文献 参考文献著录规则",
+        "source": "",
+        "publisher": "中国标准出版社",
+        "place": "北京",
+        "year": "2015",
+        "number": "GB/T 7714-2015",
+        "doi": "",
+        "url": "https://openstd.samr.gov.cn/",
+        "locator": "国家标准规范 · 学术论文与调研报告引文著录准则",
+        "_keywords": ("标准", "参考文献", "著录", "排版", "规范", "国赛", "gbt", "7714", "citation"),
+    },
+    {
+        "id": "ref-curated-ajzen-1991",
+        "type": "J",
+        "authors": ["Icek Ajzen"],
+        "title": "The theory of planned behavior",
+        "source": "Organizational Behavior and Human Decision Processes",
+        "year": "1991",
+        "volume": "50",
+        "issue": "2",
+        "pages": "179-211",
+        "doi": "10.1016/0749-5978(91)90020-T",
+        "url": "https://doi.org/10.1016/0749-5978(91)90020-T",
+        "locator": "行为决策理论经典 · 主观规范与知觉行为控制",
+        "_keywords": ("意愿", "行为", "消费决策", "绿色", "低碳", "环保", "光盘", "急救", "tpb", "intention", "behavior"),
+    },
+    {
+        "id": "ref-curated-gefen-2003",
+        "type": "J",
+        "authors": ["David Gefen", "Elena Karahanna", "Detmar W. Straub"],
+        "title": "Trust and TAM in online shopping: An integrated model",
+        "source": "MIS Quarterly",
+        "year": "2003",
+        "volume": "27",
+        "issue": "1",
+        "pages": "51-90",
+        "doi": "10.2307/30036519",
+        "url": "https://doi.org/10.2307/30036519",
+        "locator": "电商与数字信任经典 · 在线消费信任与技术易用整合模型",
+        "_keywords": ("电商", "直播", "网购", "信任", "跨境", "助农", "平台", "复购", "trust", "online", "shopping", "ecommerce"),
+    },
+    {
+        "id": "ref-curated-zeithaml-1988",
+        "type": "J",
+        "authors": ["Valarie A. Zeithaml"],
+        "title": "Consumer perceptions of price, quality, and value: A means-end model and synthesis of evidence",
+        "source": "Journal of Marketing",
+        "year": "1988",
+        "volume": "52",
+        "issue": "3",
+        "pages": "2-22",
+        "doi": "10.1177/002224298805200302",
+        "url": "https://doi.org/10.1177/002224298805200302",
+        "locator": "消费感知价值经典 · 价格敏感度与支付溢价机理",
+        "_keywords": ("价格", "溢价", "感知价值", "性价比", "茶饮", "新能源", "补贴", "购买意愿", "price", "value", "willingness"),
+    },
+    {
+        "id": "ref-curated-peek-2014",
+        "type": "J",
+        "authors": [
+            "Sebastiaan T. M. Peek",
+            "Eveline J. M. Wouters",
+            "Joost van Hoof",
+            "Katrien G. Luijkx",
+            "Hennie R. Boeije",
+            "Hubertus J. M. Vrijhoef",
+        ],
+        "title": "Factors influencing acceptance of technology for aging in place: A systematic review",
+        "source": "International Journal of Medical Informatics",
+        "year": "2014",
+        "volume": "83",
+        "issue": "4",
+        "pages": "235-248",
+        "doi": "10.1016/j.ijmedinf.2014.01.004",
+        "url": "https://doi.org/10.1016/j.ijmedinf.2014.01.004",
+        "locator": "银发居家养老实证综述 · 老年群体适老技术与社区照护采纳",
+        "_keywords": ("养老", "银发", "老年", "助餐", "适老", "独居", "社区照护", "医疗", "aging", "elderly", "care"),
+    },
+    {
+        "id": "ref-curated-chen-2010",
+        "type": "J",
+        "authors": ["Ching-Fu Chen", "Fu-Shian Chen"],
+        "title": "Experience quality, perceived value, satisfaction and behavioral intentions for heritage tourists",
+        "source": "Tourism Management",
+        "year": "2010",
+        "volume": "31",
+        "issue": "1",
+        "pages": "29-35",
+        "doi": "10.1016/j.tourman.2009.02.008",
+        "url": "https://doi.org/10.1016/j.tourman.2009.02.008",
+        "locator": "文化遗产文旅实证经典 · 体验质量、感知价值与重游推荐意愿",
+        "_keywords": ("非遗", "文旅", "国潮", "文创", "博物馆", "研学", "旅游", "沉浸体验", "heritage", "tourism", "cultural"),
+    },
+    {
+        "id": "ref-curated-denhardt-2000",
+        "type": "J",
+        "authors": ["Robert B. Denhardt", "Janet Vinzant Denhardt"],
+        "title": "The new public service: Serving rather than steering",
+        "source": "Public Administration Review",
+        "year": "2000",
+        "volume": "60",
+        "issue": "6",
+        "pages": "549-559",
+        "doi": "10.1111/0033-3352.00117",
+        "url": "https://doi.org/10.1111/0033-3352.00117",
+        "locator": "公共服务与基层治理经典 · 社区公共供给与居民获得感评价",
+        "_keywords": ("公共服务", "社区", "基层治理", "老旧小区", "电梯", "保租房", "社保", "骑手", "政策", "public", "governance"),
+    },
+    {
+        "id": "ref-curated-oliver-1980",
+        "type": "J",
+        "authors": ["Richard L. Oliver"],
+        "title": "A cognitive model of the antecedents and consequences of satisfaction decisions",
+        "source": "Journal of Marketing Research",
+        "year": "1980",
+        "volume": "17",
+        "issue": "4",
+        "pages": "460-469",
+        "doi": "10.1177/002224378001700405",
+        "url": "https://doi.org/10.1177/002224378001700405",
+        "locator": "期望确认与复购决策经典 · 履约体验、满意度与续费转化路径",
+        "_keywords": ("续费", "复购", "期望确认", "冷链", "生鲜", "供应链", "会员", "履约", "保险", "satisfaction", "repurchase"),
+    },
+)
+
+
+def _single_line_bib_text(raw: Any, max_len: int, *, clean_jargon: bool = True) -> str:
+    """Sanitize a bibliographic field into a single-line string complying with frontend `parseReferences`."""
+    txt = str(raw or "")
+    txt = _INLINE_HTML_TAG_RE.sub("", txt)
+    txt = _CONTROL_AND_SURROGATE_RE.sub(" ", txt)
+    txt = txt.translate(_FORBIDDEN_BRACKET_MAP)
+    if clean_jargon:
+        txt = _SAFE_HOST_PATH_RE.sub("", txt)
+        for pat, repl in _JARGON_CLEAN_RULES:
+            txt = pat.sub(repl, txt)
+    txt = re.sub(r"\s+", " ", txt).strip()
+    if len(txt) > max_len:
+        return txt[: max(1, max_len - 1)].rstrip() + "…"
+    return txt
+
+
+def _normalize_doi(raw_doi: Any) -> str:
+    txt = _CONTROL_AND_SURROGATE_RE.sub("", str(raw_doi or "")).strip()
+    if not txt:
+        return ""
+    stripped = _DOI_STRIP_PREFIX_RE.sub("", txt).strip()
+    if len(stripped) <= _REFERENCE_FIELD_LIMITS["doi"] and _DOI_CANONICAL_RE.fullmatch(stripped):
+        return stripped
+    return ""
+
+
+def _build_reference_entry_record(
+    *,
+    ref_id: str,
+    ref_type: str,
+    authors: list[str],
+    title: str,
+    source: str = "",
+    publisher: str = "",
+    place: str = "",
+    year: str = "",
+    volume: str = "",
+    issue: str = "",
+    pages: str = "",
+    edition: str = "",
+    date: str = "",
+    accessed: str = "",
+    url: str = "",
+    doi: str = "",
+    number: str = "",
+    text: str = "",
+    verification: str = "metadata_only",
+    locator: str = "",
+) -> dict[str, Any]:
+    """Build a strict 20-key `ReferenceEntry` dict matching `apps/frontend/lib/references.ts`."""
+    safe_type = ref_type if ref_type in _ALLOWED_REFERENCE_TYPES else "J"
+    safe_id = _single_line_bib_text(ref_id, _REFERENCE_FIELD_LIMITS["id"], clean_jargon=False) or "ref-verified"
+    clean_authors = [
+        cleaned
+        for a in authors[:30]
+        if (cleaned := _single_line_bib_text(a, 120))
+    ]
+    clean_doi = _normalize_doi(doi)
+    raw_url = _CONTROL_AND_SURROGATE_RE.sub("", str(url or "")).strip()
+    clean_url = (
+        raw_url
+        if (raw_url and len(raw_url) <= _REFERENCE_FIELD_LIMITS["url"] and _SAFE_HTTP_URL_RE.fullmatch(raw_url))
+        else (f"https://doi.org/{clean_doi}" if clean_doi else "")
+    )
+    safe_ver = verification if verification in ("metadata_only", "verified") else "metadata_only"
+
+    return {
+        "id": safe_id,
+        "type": safe_type,
+        "authors": clean_authors,
+        "title": _single_line_bib_text(title, _REFERENCE_FIELD_LIMITS["title"]),
+        "source": _single_line_bib_text(source, _REFERENCE_FIELD_LIMITS["source"]),
+        "publisher": _single_line_bib_text(publisher, _REFERENCE_FIELD_LIMITS["publisher"]),
+        "place": _single_line_bib_text(place, _REFERENCE_FIELD_LIMITS["place"]),
+        "year": _single_line_bib_text(year, _REFERENCE_FIELD_LIMITS["year"], clean_jargon=False),
+        "volume": _single_line_bib_text(volume, _REFERENCE_FIELD_LIMITS["volume"], clean_jargon=False),
+        "issue": _single_line_bib_text(issue, _REFERENCE_FIELD_LIMITS["issue"], clean_jargon=False),
+        "pages": _single_line_bib_text(pages, _REFERENCE_FIELD_LIMITS["pages"], clean_jargon=False),
+        "edition": _single_line_bib_text(edition, _REFERENCE_FIELD_LIMITS["edition"]),
+        "date": _single_line_bib_text(date, _REFERENCE_FIELD_LIMITS["date"], clean_jargon=False),
+        "accessed": _single_line_bib_text(accessed, _REFERENCE_FIELD_LIMITS["accessed"], clean_jargon=False),
+        "url": clean_url,
+        "doi": clean_doi,
+        "number": _single_line_bib_text(number, _REFERENCE_FIELD_LIMITS["number"], clean_jargon=False),
+        "text": _single_line_bib_text(text, _REFERENCE_FIELD_LIMITS["text"]),
+        "verification": safe_ver,
+        "locator": _single_line_bib_text(locator, _REFERENCE_FIELD_LIMITS["locator"]),
+    }
+
+
+def _parse_openalex_work_to_reference(work: Any) -> dict[str, Any] | None:
+    if not isinstance(work, dict):
+        return None
+
+    title = _single_line_bib_text(work.get("title"), _REFERENCE_FIELD_LIMITS["title"])
+    if len(title) < 3:
+        return None
+
+    raw_year = work.get("publication_year")
+    if type(raw_year) is not int or not (1950 <= raw_year <= 2030):
+        return None
+
+    raw_authorships = work.get("authorships")
+    if not isinstance(raw_authorships, list) or not raw_authorships:
+        return None
+    authors: list[str] = []
+    for item in raw_authorships[:30]:
+        if not isinstance(item, dict):
+            continue
+        author_obj = item.get("author")
+        if isinstance(author_obj, dict):
+            disp = _single_line_bib_text(author_obj.get("display_name"), 120)
+            if disp and disp not in authors:
+                authors.append(disp)
+    if not authors:
+        return None
+
+    prim_loc = work.get("primary_location")
+    source_obj = prim_loc.get("source") if isinstance(prim_loc, dict) else None
+    venue = _single_line_bib_text(
+        source_obj.get("display_name") if isinstance(source_obj, dict) else "",
+        _REFERENCE_FIELD_LIMITS["source"],
+    )
+    if not venue:
+        return None
+
+    norm_doi = _normalize_doi(work.get("doi"))
+    raw_oa_id = _CONTROL_AND_SURROGATE_RE.sub("", str(work.get("id") or "")).strip()
+    valid_oa_url = raw_oa_id if _OPENALEX_WORK_URL_RE.fullmatch(raw_oa_id) else ""
+    if not norm_doi and not valid_oa_url:
+        return None
+
+    biblio = work.get("biblio") if isinstance(work.get("biblio"), dict) else {}
+    vol = _single_line_bib_text(biblio.get("volume"), _REFERENCE_FIELD_LIMITS["volume"], clean_jargon=False)
+    iss = _single_line_bib_text(biblio.get("issue"), _REFERENCE_FIELD_LIMITS["issue"], clean_jargon=False)
+    fp = _single_line_bib_text(biblio.get("first_page"), 28, clean_jargon=False)
+    lp = _single_line_bib_text(biblio.get("last_page"), 28, clean_jargon=False)
+    pages = f"{fp}-{lp}" if (fp and lp and fp != lp) else fp
+
+    raw_cited = work.get("cited_by_count")
+    cited_by = max(0, int(raw_cited)) if isinstance(raw_cited, (int, float)) and not isinstance(raw_cited, bool) else 0
+
+    seed_key = (norm_doi or valid_oa_url or f"{title}:{raw_year}").lower()
+    ref_id = "ref-oa-" + hashlib.sha256(seed_key.encode("utf-8")).hexdigest()[:16]
+    entry_url = f"https://doi.org/{norm_doi}" if norm_doi else valid_oa_url
+
+    return _build_reference_entry_record(
+        ref_id=ref_id,
+        ref_type="J",
+        authors=authors,
+        title=title,
+        source=venue,
+        year=str(raw_year),
+        volume=vol,
+        issue=iss,
+        pages=pages,
+        url=entry_url,
+        doi=norm_doi,
+        verification="metadata_only",
+        locator=f"OpenAlex 学术索引 · 被引 {cited_by} 次",
+    )
+
+
+def _fetch_openalex_verified_works(clean_query: str, eff_limit: int) -> tuple[list[dict[str, Any]], bool]:
+    """Query fixed HTTPS OpenAlex works endpoint with zero redirects and strict metadata filtering."""
+    params = {
+        "search": clean_query,
+        "per-page": str(min(15, max(eff_limit, 6))),
+        "sort": "cited_by_count:desc",
+        "select": "id,doi,title,publication_year,authorships,primary_location,biblio,cited_by_count",
+    }
+    try:
+        with httpx.Client(timeout=6.0, follow_redirects=False, trust_env=False) as client:
+            resp = client.get(
+                _OPENALEX_WORKS_URL,
+                params=params,
+                headers={"Accept": "application/json", "User-Agent": "EviX-Academic-Verifier/2.0"},
+            )
+        if resp.status_code != 200:
+            return [], False
+        ctype = str(resp.headers.get("content-type") or "").lower()
+        if "json" not in ctype:
+            return [], False
+        raw_bytes = resp.content
+        if not raw_bytes or len(raw_bytes) > _OPENALEX_MAX_RESPONSE_BYTES:
+            return [], False
+        payload = json.loads(raw_bytes.decode("utf-8"))
+        raw_results = payload.get("results") if isinstance(payload, dict) else None
+        if not isinstance(raw_results, list):
+            return [], False
+    except Exception:
+        return [], False
+
+    parsed: list[dict[str, Any]] = []
+    for item in raw_results:
+        entry = _parse_openalex_work_to_reference(item)
+        if entry is not None:
+            parsed.append(entry)
+    return parsed, True
+
+
+def _rank_curated_literature(clean_query: str) -> list[dict[str, Any]]:
+    q_lower = clean_query.lower()
+    tokens = [tok for tok in re.split(r"[\s,，;；、/·\-]+", q_lower) if len(tok) >= 2]
+    scored: list[tuple[int, int, dict[str, Any]]] = []
+    for idx, spec in enumerate(_CURATED_VERIFIED_LITERATURE):
+        score = 0
+        kws = tuple(str(k).lower() for k in spec.get("_keywords", ()))
+        haystack = " ".join([
+            str(spec.get("title") or "").lower(),
+            str(spec.get("source") or "").lower(),
+            str(spec.get("locator") or "").lower(),
+            " ".join(str(a).lower() for a in spec.get("authors", ())),
+            " ".join(kws),
+        ])
+        for kw in kws:
+            if kw in q_lower:
+                score += 6
+        for tok in tokens:
+            if tok in haystack:
+                score += 3
+        # Core survey methodology baselines receive a gentle tie-breaker boost when domain tokens don't match
+        if idx in (0, 1, 2, 6, 10):
+            score += 1
+        scored.append((score, -idx, spec))
+
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    results: list[dict[str, Any]] = []
+    for _, _, spec in scored:
+        results.append(
+            _build_reference_entry_record(
+                ref_id=str(spec["id"]),
+                ref_type=str(spec.get("type") or "J"),
+                authors=list(spec.get("authors") or []),
+                title=str(spec["title"]),
+                source=str(spec.get("source") or ""),
+                publisher=str(spec.get("publisher") or ""),
+                place=str(spec.get("place") or ""),
+                year=str(spec.get("year") or ""),
+                volume=str(spec.get("volume") or ""),
+                issue=str(spec.get("issue") or ""),
+                pages=str(spec.get("pages") or ""),
+                number=str(spec.get("number") or ""),
+                url=str(spec.get("url") or ""),
+                doi=str(spec.get("doi") or ""),
+                verification="metadata_only",
+                locator=str(spec.get("locator") or "实证核验经典书目"),
+            )
+        )
+    return results
+
+
+def search_verified_ide_literature(
+    *,
+    query: str,
+    limit: int = 8,
+    allow_network: bool = True,
+) -> dict[str, Any]:
+    """Search verified scholarly metadata via fixed HTTPS OpenAlex with deterministic curated fallback."""
+    if not isinstance(query, str):
+        raise ApiError(422, "invalid_literature_query", "请提供 2 至 240 字的检索主题或关键词。")
+
+    raw_trimmed = _CONTROL_AND_SURROGATE_RE.sub(" ", query).strip()
+    if not raw_trimmed or len(raw_trimmed) > 240:
+        raise ApiError(422, "invalid_literature_query", "请提供 2 至 240 字的检索主题或关键词。")
+
+    clean_query = _clean_outbound(raw_trimmed)
+    if len(clean_query) < 2 or len(clean_query) > 240:
+        raise ApiError(422, "invalid_literature_query", "请提供 2 至 240 字的检索主题或关键词。")
+
+    if type(limit) is not int:
+        raise ApiError(422, "invalid_input", "文献返回条数须为 1 至 15 之间的整数。")
+    eff_limit = max(1, min(15, limit))
+
+    seen_dois: set[str] = set()
+    seen_titles: set[str] = set()
+    seen_ids: set[str] = set()
+    final_refs: list[dict[str, Any]] = []
+    openalex_added = 0
+    curated_added = 0
+
+    def _try_append(entry: dict[str, Any]) -> bool:
+        doi_key = str(entry.get("doi") or "").strip().lower()
+        title_key = re.sub(r"\W+", "", str(entry.get("title") or "").lower())
+        id_key = str(entry.get("id") or "").strip()
+        if not title_key or not id_key or id_key in seen_ids:
+            return False
+        if doi_key and doi_key in seen_dois:
+            return False
+        if title_key in seen_titles:
+            return False
+        seen_ids.add(id_key)
+        seen_titles.add(title_key)
+        if doi_key:
+            seen_dois.add(doi_key)
+        final_refs.append(entry)
+        return True
+
+    oa_succeeded = False
+    if allow_network:
+        oa_entries, oa_succeeded = _fetch_openalex_verified_works(clean_query, eff_limit)
+        for item in oa_entries:
+            if len(final_refs) >= eff_limit:
+                break
+            if _try_append(item):
+                openalex_added += 1
+
+    min_oa_threshold = min(3, eff_limit)
+    if (not allow_network) or (not oa_succeeded) or (openalex_added < min_oa_threshold):
+        for curated_item in _rank_curated_literature(clean_query):
+            if len(final_refs) >= eff_limit:
+                break
+            if _try_append(curated_item):
+                curated_added += 1
+
+    if openalex_added > 0 and curated_added == 0:
+        resolved_source = "openalex_verified"
+        source_label = "OpenAlex 实时学术索引"
+    elif openalex_added > 0 and curated_added > 0:
+        resolved_source = "openalex_plus_curated"
+        source_label = "OpenAlex 学术索引与经典方法学核验库"
+    else:
+        resolved_source = "curated_verified_registry"
+        source_label = "本地经典方法学与领域高被引核验书目库"
+
+    summary = _clean_outbound(
+        f"已围绕“{clean_query}”自{source_label}检出 {len(final_refs)} 条真实可溯源文献书目"
+        "（均已标记为仅核书目，正式支撑正文论断前请核对原文具体页码与命题）。"
+    )
+    return {
+        "query": clean_query,
+        "source": resolved_source,
+        "count": len(final_refs),
+        "openalexCount": openalex_added,
+        "curatedCount": curated_added,
+        "references": final_refs,
+        "summary": summary,
     }

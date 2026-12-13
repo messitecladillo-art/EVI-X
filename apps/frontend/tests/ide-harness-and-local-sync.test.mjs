@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createEditorContent } from '../lib/editor-model.ts';
+import { createEditorContent, sectionProseText } from '../lib/editor-model.ts';
 import {
   applySafeFileRename,
   EVIX_ASSET_DRAG_MIME,
@@ -42,7 +42,7 @@ import {
 } from '../lib/ide/project-fs.ts';
 import { createInitialTabsState, openTab } from '../lib/ide/workspace-tabs.ts';
 import { newQuestion, newQuestionnaire } from '../lib/questionnaire.ts';
-import { auditNarrativeCoherence } from '../lib/report-benchmark.ts';
+import { auditNarrativeCoherence, benchmarkReport } from '../lib/report-benchmark.ts';
 import { parseSurveyCsv } from '../lib/survey-analysis.ts';
 
 function createMockDirectoryHandle(name = 'evix-local-study') {
@@ -625,10 +625,10 @@ test('crown-jewel library hub, artifact shelf tabs, command palette shortcuts, a
   assert.equal(reordered[1].id, att1.id);
 });
 
-test('ide-agent-runner: zero-CSV @全流程成稿 stages multi-file ChangeSet (simulated dataset + questionnaire + report + slides + main.tex) and extracts backend full_statement recommendations', async () => {
+test('ide-agent-runner: zero-CSV @全流程成稿 invokes heavy buildRichDemoPack engine (43 sections, >=80 figures/tables, 100/100 benchmark score, real topic title) and weaves backend SSE recommendations', async () => {
   clearSpillStoreForTests();
   const emptySnapshot = {
-    projectTitle: '社区银发智慧助餐研究',
+    projectTitle: '我的市场调查研究',
     report: createEditorContent(),
     design: null,
     dataset: null,
@@ -665,11 +665,47 @@ test('ide-agent-runner: zero-CSV @全流程成稿 stages multi-file ChangeSet (s
 
     assert.ok(res.candidate, 'Zero-CSV @全流程成稿 must stage a candidate snapshot');
     assert.ok(res.changeSet && res.changeSet.totalChanged >= 5, 'Must stage >=5 changed files');
-    assert.equal(res.candidate.dataset?.kind, 'simulated');
-    assert.ok((res.candidate.dataset?.table.rows.length ?? 0) >= 42, 'Must retain >=42 valid rows after 4-stage QC');
-    assert.ok((res.candidate.design?.questions.length ?? 0) >= 7);
-    const actionSec = res.candidate.report.report.find(s => s.title.includes('发现与行动建议'));
-    assert.ok(actionSec?.body.includes('街道民政科'), 'Must weave backend full_statement recommendation into report');
+    assert.notEqual(res.candidate.report.title, '我的市场调查研究', 'Must upgrade generic starter title to real research topic');
+    assert.equal(res.candidate.report.report.length, 43, 'Must build full 43-section national-award structure');
+    assert.equal(res.candidate.design?.questions.length, 32, 'Must build full 32-question skip-routed instrument');
+    assert.ok((res.candidate.dataset?.table.rows.length ?? 0) >= 300, 'Must retain >=300 valid post-QC rows');
+
+    const inlineExhibits = res.candidate.report.report.reduce(
+      (sum, sec) => sum + (sec.blocks ?? []).filter(b => b.kind === 'chart' || b.kind === 'table').length,
+      0,
+    );
+    const slideExhibits = res.candidate.report.slides.reduce(
+      (sum, sl) => sum + (sl.objects ?? []).filter(o => o.kind === 'chart' || o.kind === 'table').length,
+      0,
+    );
+    const totalExhibits =
+      inlineExhibits + (res.candidate.report.figures?.length ?? 0) + slideExhibits;
+    assert.ok(inlineExhibits >= 60, `Expected >=60 inline report exhibits, got ${inlineExhibits}`);
+    assert.ok(totalExhibits >= 68, `Expected >=68 total workspace exhibits, got ${totalExhibits}`);
+
+    const bench = benchmarkReport(res.candidate.report);
+    const failedIds = bench.checks.filter(c => c.status === 'fail').map(c => c.id);
+    assert.deepEqual(failedIds, [], `Expected zero failed benchmark checks, got: ${failedIds.join(', ')}`);
+    assert.equal(bench.score, 100, `Expected 100/100 benchmark score, got ${bench.score}`);
+    assert.equal(auditNarrativeCoherence(res.candidate.report).clean, true);
+
+    const allProse = res.candidate.report.report.map(s => sectionProseText(s)).join('\n');
+    assert.ok(allProse.includes('街道民政科'), 'Must weave backend full_statement recommendation into report');
+
+    // Running @国赛范文骨架 on a 100/100 rich report MUST preserve 100/100 score and narrative coherence!
+    const afterSkeleton = await runIdeAgentWorkflow({
+      prompt: '@国赛范文骨架 请按“民生政策与异质性响应母型”做全文叙事校准',
+      snapshot: res.candidate,
+      isSignedIn: false,
+    });
+    const postReport = afterSkeleton.candidate?.report ?? res.candidate.report;
+    const postBench = benchmarkReport(postReport);
+    assert.equal(
+      postBench.score,
+      100,
+      `Running @国赛范文骨架 on 100/100 rich report must keep 100/100 score (got ${postBench.score}; failed: ${postBench.checks.filter(c => c.status === 'fail').map(c => c.id).join(', ')})`,
+    );
+    assert.equal(auditNarrativeCoherence(postReport).clean, true);
   } finally {
     globalThis.fetch = prevFetch;
   }
@@ -839,8 +875,9 @@ test('ide-agent-runner: @国赛范文骨架 stages multi-file WorkspaceChangeSet
       new RegExp(`n = ${expectedPostQcN}`, 'u'),
       `Abstract must preserve exact verified post-QC sample size n = ${expectedPostQcN}`,
     );
-    assert.match(abstractText, /Cronbach's α = 0\.884/u);
-    assert.match(abstractText, /调整后 R² = 0\.930/u);
+    assert.match(abstractText, /Cronbach's α = 0\.943/u);
+    assert.match(abstractText, /调整后 R² = 0\.906/u);
+    assert.match(abstractText, /评估 3 项指标/u);
 
     // Slides notes must carry the 18% / 14% / 48% / 20% national-award deck allocation
     assert.ok(
@@ -858,11 +895,151 @@ test('ide-agent-runner: @国赛范文骨架 stages multi-file WorkspaceChangeSet
     globalThis.fetch = prevFetch;
   }
 
-  // Verify Command Palette includes apply-award-skeleton
+  // Verify Command Palette includes apply-award-skeleton, search-verified-literature, and toggle-lock-section
   const tree = projectToVirtualTree(modeledSnap);
   const palette = buildCommandPaletteItems(tree.files, modeledSnap.report.report);
   const skeletonCmds = filterCommandPaletteItems(palette, '> 论证骨架');
   assert.ok(skeletonCmds.some(item => item.action === 'apply-award-skeleton'));
+  const litCmds = filterCommandPaletteItems(palette, '> 检索经核验学术文献');
+  assert.ok(litCmds.some(item => item.action === 'search-verified-literature'));
+  const lockCmds = filterCommandPaletteItems(palette, '> 锁定或解锁当前报告章节');
+  assert.ok(lockCmds.some(item => item.action === 'toggle-lock-section'));
 });
+
+test('Module 1–4 regressions: real CSV excludes 序号 ID column & embeds >=8 figures, Chapter 2 survey design never overwritten by recommendations, lockedSectionIds protected, selectionContext micro-edits, and @选题与文献 DOI citations', async () => {
+  clearSpillStoreForTests();
+
+  // 1. Real uploaded CSV on starter project ("我的市场调查研究")
+  const csvRun = await runIdeAgentWorkflow({
+    prompt: '@全流程成稿 围绕“新式茶饮门店排队与复购体验”清洗并建模',
+    snapshot: {
+      projectTitle: '我的市场调查研究',
+      report: createEditorContent(),
+      design: null,
+      dataset: null,
+    },
+    files: [{ name: 'tea_store_survey.csv', text: buildSampleCsv() }],
+    isSignedIn: false,
+  });
+
+  assert.ok(csvRun.candidate);
+  const csvReport = csvRun.candidate.report;
+  assert.notEqual(csvReport.title, '我的市场调查研究', 'Starter title must be replaced with real topic title');
+  assert.match(csvReport.title, /新式茶饮门店排队与复购体验/u);
+
+  // Ensure 序号 & 所用时间 are excluded from substantive Spearman / OLS / IPA / K-means models
+  for (const r of csvReport.quality?.results ?? []) {
+    if (['spearman', 'regression', 'ipa', 'kmeans'].includes(r.method)) {
+      const vars = (r.variables ?? []).join(',');
+      assert.doesNotMatch(vars, /序号|所用时间/u, `Model ${r.method} must exclude ID/duration columns, got ${vars}`);
+    }
+  }
+
+  // Ensure >= 8 embedded native vector charts & Booktabs three-line tables + compliance appendices
+  const embeddedExhibits = csvReport.report.reduce(
+    (sum, sec) => sum + (sec.blocks ?? []).filter(b => b.kind === 'chart' || b.kind === 'table').length,
+    0,
+  );
+  assert.ok(embeddedExhibits >= 8, `Expected >=8 embedded exhibits on real CSV report, got ${embeddedExhibits}`);
+  assert.ok(csvReport.report.some(s => /附录一/u.test(s.title)));
+  assert.ok(csvReport.report.some(s => /附录二/u.test(s.title)));
+  assert.ok(csvReport.report.some(s => /附录三/u.test(s.title)));
+
+  // 2. Chapter 2 ("二、调查方案与问卷") collision fix & lockedSectionIds 100% protection
+  const baseStarter = createEditorContent();
+  const customLockedBody = '这是课题组手工定稿并锁定的第一部分研究背景原文，任何全文重塑均不得改动一字。';
+  baseStarter.report[1] = { ...baseStarter.report[1], body: customLockedBody };
+  baseStarter.report[2] = {
+    ...baseStarter.report[2],
+    body: '本调查采用分层多阶段抽样方案，问卷共设筛选题、李克特量表题与注意力质控题。',
+  };
+
+  const lockedSet = new Set([baseStarter.report[1].id]);
+  const forgedWithLock = forgeNationalAwardSkeletonReport(
+    baseStarter,
+    '@国赛范文骨架 请按“消费旅程与人群分群母型”重塑全文',
+    { lockedSectionIds: lockedSet },
+  );
+
+  // Locked section-2 ("一、研究背景与问题") is 100% untouched
+  assert.equal(forgedWithLock.nextReport.report[1].body, customLockedBody);
+  // Chapter 2 ("二、调查方案与问卷") is NOT overwritten with action recommendations!
+  const ch2Body = forgedWithLock.nextReport.report[2].body;
+  assert.match(ch2Body, /分层多阶段抽样方案/u);
+  assert.doesNotMatch(ch2Body, /牵头执行主体|研究边界声明/u, 'Survey design chapter must NOT receive recommendation template');
+
+  // 3. selectionContext micro-edits (qa, deai, and locked-section guard)
+  const targetSecId = baseStarter.report[3].id;
+  const baseWithCliche = {
+    ...baseStarter,
+    report: baseStarter.report.map(s =>
+      s.id === targetSecId
+        ? { ...s, body: '综上所述，门店等候时长导致了顾客复购意愿明显下滑。' }
+        : s,
+    ),
+  };
+
+  const qaCritique = await runIdeAgentWorkflow({
+    prompt: '评委质询',
+    snapshot: {
+      projectTitle: '茶饮体验调查',
+      report: baseWithCliche,
+      design: null,
+      dataset: null,
+    },
+    selectionContext: {
+      sectionId: targetSecId,
+      text: '综上所述，门店等候时长导致了顾客复购意愿明显下滑。',
+      action: 'qa',
+    },
+  });
+  assert.equal(qaCritique.candidate, null, 'QA selection critique must not mutate workspace');
+  assert.match(qaCritique.assistantSummary, /横截面因果越界风险/u);
+
+  const microEdit = await runIdeAgentWorkflow({
+    prompt: '局部去模板味',
+    snapshot: {
+      projectTitle: '茶饮体验调查',
+      report: baseWithCliche,
+      design: null,
+      dataset: null,
+    },
+    lockedSectionIds: lockedSet,
+    selectionContext: {
+      sectionId: targetSecId,
+      text: '综上所述，门店等候时长导致了顾客复购意愿明显下滑。',
+      action: 'deai',
+    },
+  });
+  assert.ok(microEdit.candidate);
+  const editedTarget = microEdit.candidate.report.report.find(s => s.id === targetSecId);
+  assert.ok(editedTarget && !editedTarget.body.includes('综上所述') && !editedTarget.body.includes('导致了'));
+  // Every other section remained 100% identical
+  for (const sec of baseWithCliche.report) {
+    if (sec.id === targetSecId) continue;
+    const afterSec = microEdit.candidate.report.report.find(s => s.id === sec.id);
+    assert.equal(afterSec?.body, sec.body, `Non-target section ${sec.id} must remain untouched`);
+  }
+
+  // 4. @选题与文献 verified GB/T 7714 literature search & citation weaving
+  const litRun = await runIdeAgentWorkflow({
+    prompt: '@选题与文献 检索社区老年助餐与公共服务满意度核心文献',
+    snapshot: {
+      projectTitle: '社区老年助餐调查',
+      report: createEditorContent(),
+      design: null,
+      dataset: null,
+    },
+    isSignedIn: false,
+  });
+  assert.ok(litRun.candidate);
+  assert.ok((litRun.candidate.report.references?.length ?? 0) >= 5, 'Must populate verified GB/T 7714 references');
+  assert.ok(
+    litRun.candidate.report.report.some(s => /\[\[引:ref-[^\]]+\]\]/u.test(sectionProseText(s))),
+    'Must weave inline [[引:...]] sequential citations into body prose',
+  );
+  assert.ok((litRun.candidate.report.latex?.body.length ?? 0) > 100, 'Must sync main.tex with references');
+});
+
 
 

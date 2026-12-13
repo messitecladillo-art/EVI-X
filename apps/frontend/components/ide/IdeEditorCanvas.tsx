@@ -2,6 +2,11 @@
 
 import dynamic from 'next/dynamic';
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import type {
+  PaperAnnotation,
+  PaperSectionDiff,
+  PaperSelectionAction,
+} from '@/components/editors/ReportPaper';
 import { Icon } from '@/components/agent/icons';
 import CaliperSeal from '@/components/motion/CaliperSeal';
 import type { WorkbenchPanel } from '@/components/workbench/nav-context';
@@ -9,6 +14,7 @@ import type { ArtifactRecord } from '@/lib/agent/artifact-library';
 import {
   applyReportFrame,
   parseEditorContent,
+  sectionProseText,
   type EditorContent,
   type ReportSection,
 } from '@/lib/editor-model';
@@ -91,7 +97,89 @@ type Props = {
   onAcceptAllDiff: () => void;
   onAcceptSingleDiff: (kind: VirtualFileKind, path: string) => void;
   onDiscardDiff: () => void;
+  lockedSectionIds: ReadonlySet<string>;
+  onToggleLockSection: (sectionId: string) => void;
+  paperAnnotations: readonly PaperAnnotation[];
+  onPaperSelectionAction: (selection: PaperSelectionAction) => void;
+  onCatalogEvidenceJump: (targetAttr: 'xref' | 'cite', targetId: string) => void;
+  onDeepExpandReport: () => void;
 };
+
+function computeInlinePaperDiffs(
+  baseReport: EditorContent,
+  candidateReport: EditorContent | null,
+  lockedIds: ReadonlySet<string>,
+): PaperSectionDiff[] {
+  if (!candidateReport) return [];
+  const baseById = new Map(baseReport.report.map(s => [s.id, s]));
+  const candById = new Map(candidateReport.report.map(s => [s.id, s]));
+  const splitLines = (sec: ReportSection | undefined): string[] =>
+    sec
+      ? sectionProseText(sec)
+          .split(/\r\n|\r|\n/u)
+          .map(l => l.trim())
+          .filter(Boolean)
+      : [];
+
+  const out: PaperSectionDiff[] = [];
+  for (const candSec of candidateReport.report) {
+    const baseSec = baseById.get(candSec.id);
+    const a = splitLines(baseSec);
+    const b = splitLines(candSec);
+    const sameText = a.length === b.length && a.every((line, idx) => line === b[idx]);
+    const sameBlocks = (baseSec?.blocks?.length ?? 0) === (candSec.blocks?.length ?? 0);
+    if (baseSec && sameText && sameBlocks && baseSec.title === candSec.title) continue;
+
+    const chunks: PaperSectionDiff['chunks'] = [];
+    const maxLen = Math.max(a.length, b.length);
+    let totalChanged = 0;
+    for (let i = 0; i < maxLen; i += 1) {
+      if (a[i] === b[i]) continue;
+      totalChanged += 1;
+      if (chunks.length >= 6) continue;
+      if (i < a.length && i < b.length) {
+        chunks.push({ kind: 'changed', index: i, before: a[i], after: b[i] });
+      } else if (i < a.length) {
+        chunks.push({ kind: 'removed', index: i, before: a[i] });
+      } else {
+        chunks.push({ kind: 'added', index: i, after: b[i] });
+      }
+    }
+    if (totalChanged === 0 && !sameBlocks) {
+      totalChanged = Math.abs((candSec.blocks?.length ?? 0) - (baseSec?.blocks?.length ?? 0)) || 1;
+      chunks.push({
+        kind: 'added',
+        index: 0,
+        after: `新增或更新图表与内容块（共 ${candSec.blocks?.length ?? 0} 项）`,
+      });
+    }
+    out.push({
+      sectionId: candSec.id,
+      title: candSec.title,
+      mode: 'candidate',
+      changeType: baseSec ? 'updated' : 'added',
+      chunks,
+      totalChanged: Math.max(1, totalChanged),
+      locked: lockedIds.has(candSec.id),
+    });
+  }
+
+  for (const baseSec of baseReport.report) {
+    if (!candById.has(baseSec.id)) {
+      const a = splitLines(baseSec);
+      out.push({
+        sectionId: baseSec.id,
+        title: baseSec.title,
+        mode: 'candidate',
+        changeType: 'removed',
+        chunks: a.slice(0, 4).map((line, index) => ({ kind: 'removed', index, before: line })),
+        totalChanged: Math.max(1, a.length),
+        locked: lockedIds.has(baseSec.id),
+      });
+    }
+  }
+  return out;
+}
 
 function panelKeyForTab(kind: VirtualFileKind): WorkbenchPanel | null {
   switch (kind) {
@@ -150,10 +238,31 @@ export default function IdeEditorCanvas({
   onAcceptAllDiff,
   onAcceptSingleDiff,
   onDiscardDiff,
+  lockedSectionIds,
+  onToggleLockSection,
+  paperAnnotations,
+  onPaperSelectionAction,
+  onCatalogEvidenceJump,
+  onDeepExpandReport,
 }: Props) {
-  const [reportViewMode, setReportViewMode] = useState<'paper' | 'studio'>('paper');
+  const [reportViewMode, setReportViewMode] = useState<'paper' | 'studio' | 'paper-diff'>('paper');
   const [refSubMode, setRefSubMode] = useState<'bib' | 'diagnose'>('bib');
   const [dropActive, setDropActive] = useState(false);
+
+  const hasPendingReportDiff = Boolean(
+    pendingCandidate &&
+      pendingChangeSet?.files.some(f => f.kind === 'report' && !acceptedDiffPaths.has(f.path)),
+  );
+  const effectiveReportViewMode =
+    reportViewMode === 'paper-diff' && !hasPendingReportDiff ? 'paper' : reportViewMode;
+
+  const paperDiffs = useMemo(
+    () =>
+      hasPendingReportDiff
+        ? computeInlinePaperDiffs(report, pendingCandidate?.report ?? null, lockedSectionIds)
+        : [],
+    [hasPendingReportDiff, report, pendingCandidate, lockedSectionIds],
+  );
 
   const refState = useMemo(() => {
     const refs = report.references ?? [];
@@ -181,7 +290,7 @@ export default function IdeEditorCanvas({
       groupId === 'secondary' &&
       thisPanelKey !== null &&
       (thisPanelKey === primaryPanelKey ||
-        (primaryActive?.kind === 'report' && reportViewMode === 'studio' && thisPanelKey === 'editor'));
+        (primaryActive?.kind === 'report' && effectiveReportViewMode === 'studio' && thisPanelKey === 'editor'));
 
     if (tab.kind === 'diff-review') {
       return (
@@ -242,16 +351,27 @@ export default function IdeEditorCanvas({
     }
 
     if (tab.kind === 'report') {
-      if (reportViewMode === 'studio' && groupId === 'primary') {
+      if (effectiveReportViewMode === 'studio' && groupId === 'primary') {
         return <div className={styles.paneInnerPad}>{panels.editor}</div>;
       }
+      const showingOnPaperDiff =
+        effectiveReportViewMode === 'paper-diff' &&
+        groupId === 'primary' &&
+        Boolean(pendingCandidate?.report);
       return (
         <div className={styles.paneInnerPad}>
           <ReportPaper
-            content={report}
+            content={showingOnPaperDiff && pendingCandidate ? pendingCandidate.report : report}
             activeSectionId={tab.anchor ?? null}
             onPick={sectionId => onSelectAnchor(tab.path, sectionId)}
-            label="报告正文 A4 纸面预览"
+            label={showingOnPaperDiff ? '报告正文 A4 原位差异审阅' : '报告正文 A4 纸面预览'}
+            annotations={paperAnnotations}
+            onSelectionAction={onPaperSelectionAction}
+            onCatalogClick={onCatalogEvidenceJump}
+            sectionDiffs={showingOnPaperDiff ? paperDiffs : undefined}
+            onToggleDiffLock={onToggleLockSection}
+            onApplyRevisionDiff={showingOnPaperDiff ? onAcceptAllDiff : undefined}
+            onKeepRevisionDiff={showingOnPaperDiff ? onDiscardDiff : undefined}
           />
         </div>
       );
@@ -520,17 +640,55 @@ export default function IdeEditorCanvas({
                   type="button"
                   className={styles.iconBtn}
                   onClick={() => setReportViewMode('paper')}
-                  style={{ fontWeight: reportViewMode === 'paper' ? 600 : 400 }}
+                  style={{ fontWeight: effectiveReportViewMode === 'paper' ? 600 : 400 }}
                 >
-                  A4 纸面
+                  A4 纸面预览
                 </button>
                 <button
                   type="button"
                   className={styles.iconBtn}
                   onClick={() => setReportViewMode('studio')}
-                  style={{ fontWeight: reportViewMode === 'studio' ? 600 : 400 }}
+                  style={{ fontWeight: effectiveReportViewMode === 'studio' ? 600 : 400 }}
                 >
-                  段落精编
+                  写作工坊
+                </button>
+                {hasPendingReportDiff && (
+                  <button
+                    type="button"
+                    className={`${styles.iconBtn} ${effectiveReportViewMode === 'paper-diff' ? styles.reportDiffPillActive : ''}`}
+                    onClick={() => setReportViewMode('paper-diff')}
+                  >
+                    原位审阅 ({paperDiffs.length})
+                  </button>
+                )}
+                {(() => {
+                  const lockTargetId = activeTab.anchor ?? report.report[0]?.id ?? null;
+                  if (!lockTargetId) return null;
+                  const isLocked = lockedSectionIds.has(lockTargetId);
+                  return (
+                    <button
+                      type="button"
+                      className={`${styles.iconBtn} ${isLocked ? styles.sectionLockBtnActive : ''}`}
+                      aria-label="锁定或解锁当前章节防止覆盖"
+                      aria-pressed={isLocked}
+                      title={
+                        isLocked
+                          ? '当前章节已锁定，整篇重塑与扩写时自动保持零改动'
+                          : '锁定当前章节，防止后续整篇重塑或扩写覆盖本节'
+                      }
+                      onClick={() => onToggleLockSection(lockTargetId)}
+                    >
+                      {isLocked ? '已锁定章节' : '锁定当前章节'}
+                    </button>
+                  );
+                })()}
+                <button
+                  type="button"
+                  className={styles.iconBtn}
+                  title="对未锁定章节执行深度学术扩写与文献核验"
+                  onClick={onDeepExpandReport}
+                >
+                  ✨ 深度扩写
                 </button>
               </>
             )}
