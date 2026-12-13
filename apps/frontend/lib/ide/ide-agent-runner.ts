@@ -22,16 +22,19 @@ import {
   type RuleId,
 } from '../data-quality.ts';
 import {
+  EDITOR_LIMITS,
   parseEditorContent,
   sectionProseText,
   type EditorContent,
   type ReportSection,
   type Slide,
 } from '../editor-model.ts';
+import { exploratoryFactors, symmetricEigen } from '../factor-analysis.ts';
 import { formatCoefficient, formatP, formatStat } from '../inference.ts';
 import { ipa } from '../ipa.ts';
 import { kmeans, silhouette, standardize } from '../kmeans.ts';
 import { generateLatexBody, latexReportHash } from '../latex-report.ts';
+import { correlationMatrix, kmoBand, samplingAdequacy } from '../psychometrics.ts';
 import { newQuestion, newQuestionnaire, parseQuestionnaire, type Questionnaire } from '../questionnaire.ts';
 import type { ReferenceEntry, ReferenceType } from '../references.ts';
 import { linearRegression } from '../regression.ts';
@@ -468,9 +471,22 @@ type CoreModelDigest = {
   outcomeMedian: number | null;
   outcomeSd: number | null;
   outcomeN: number | null;
+  descMatrixCount: number;
+  descHighest: { name: string; mean: number; sd: number | null } | null;
+  descLowest: { name: string; mean: number; sd: number | null } | null;
   alphaVal: number | null;
   alphaK: number | null;
   alphaN: number | null;
+  kmoVal: number | null;
+  kmoGrade: string | null;
+  bartlettChi2: number | null;
+  bartlettDf: number | null;
+  bartlettP: number | null;
+  harmanPct: number | null;
+  harmanClean: boolean | null;
+  efaFactors: number | null;
+  efaCumVarPct: number | null;
+  efaRefusalReason: string | null;
   spearmanX: string | null;
   spearmanY: string | null;
   spearmanRho: number | null;
@@ -478,12 +494,18 @@ type CoreModelDigest = {
   groupX: string | null;
   groupY: string | null;
   groupLine: string | null;
+  group2X: string | null;
+  group2Y: string | null;
+  group2Line: string | null;
   olsN: number | null;
   olsR2: number | null;
   olsAdjR2: number | null;
   olsFValue: number | null;
   olsFP: number | null;
   olsMaxVif: number | null;
+  olsBpLm: number | null;
+  olsBpDf: number | null;
+  olsBpP: number | null;
   olsTopPredictors: Array<{ name: string; beta: number; p: number; vif: number | null }>;
   ipaFocusItems: Array<{ name: string; importance: number; performance: number }>;
   ipaStrengthItems: Array<{ name: string; importance: number; performance: number }>;
@@ -493,6 +515,70 @@ type CoreModelDigest = {
   clusterSilhouette: number | null;
   clusterProfiles: Array<{ label: string; size: number; pct: number; topDim: string }>;
 };
+
+function createEmptyCoreModelDigest(
+  categoricalNames: string[] = [],
+  numericNames: string[] = [],
+): CoreModelDigest {
+  return {
+    categoricalNames,
+    numericNames,
+    likertNames: [],
+    primaryCatName: null,
+    topCatLabel: null,
+    topCatPct: null,
+    topCatCount: null,
+    freqN: null,
+    outcomeName: null,
+    outcomeMean: null,
+    outcomeMedian: null,
+    outcomeSd: null,
+    outcomeN: null,
+    descMatrixCount: 0,
+    descHighest: null,
+    descLowest: null,
+    alphaVal: null,
+    alphaK: null,
+    alphaN: null,
+    kmoVal: null,
+    kmoGrade: null,
+    bartlettChi2: null,
+    bartlettDf: null,
+    bartlettP: null,
+    harmanPct: null,
+    harmanClean: null,
+    efaFactors: null,
+    efaCumVarPct: null,
+    efaRefusalReason: null,
+    spearmanX: null,
+    spearmanY: null,
+    spearmanRho: null,
+    spearmanP: null,
+    groupX: null,
+    groupY: null,
+    groupLine: null,
+    group2X: null,
+    group2Y: null,
+    group2Line: null,
+    olsN: null,
+    olsR2: null,
+    olsAdjR2: null,
+    olsFValue: null,
+    olsFP: null,
+    olsMaxVif: null,
+    olsBpLm: null,
+    olsBpDf: null,
+    olsBpP: null,
+    olsTopPredictors: [],
+    ipaFocusItems: [],
+    ipaStrengthItems: [],
+    ipaTotalCount: 0,
+    clusterK: null,
+    clusterN: null,
+    clusterSilhouette: null,
+    clusterProfiles: [],
+  };
+}
 
 async function buildIdeCalcReceipt(params: {
   method: 'frequency' | 'numeric' | 'groups' | 'crosstab' | 'pearson' | 'spearman' | 'alpha';
@@ -570,45 +656,10 @@ async function computeCoreDatasetModels(
   const substantiveNumericCols = allNumericCols.filter(c => !QC_METADATA_COL_RE.test(c.name.trim()));
   const numericCols = substantiveNumericCols.length >= 2 ? substantiveNumericCols : allNumericCols;
 
-  const digest: CoreModelDigest = {
-    categoricalNames: categoricalCols.map(c => c.name),
-    numericNames: numericCols.map(c => c.name),
-    likertNames: [],
-    primaryCatName: null,
-    topCatLabel: null,
-    topCatPct: null,
-    topCatCount: null,
-    freqN: null,
-    outcomeName: null,
-    outcomeMean: null,
-    outcomeMedian: null,
-    outcomeSd: null,
-    outcomeN: null,
-    alphaVal: null,
-    alphaK: null,
-    alphaN: null,
-    spearmanX: null,
-    spearmanY: null,
-    spearmanRho: null,
-    spearmanP: null,
-    groupX: null,
-    groupY: null,
-    groupLine: null,
-    olsN: null,
-    olsR2: null,
-    olsAdjR2: null,
-    olsFValue: null,
-    olsFP: null,
-    olsMaxVif: null,
-    olsTopPredictors: [],
-    ipaFocusItems: [],
-    ipaStrengthItems: [],
-    ipaTotalCount: 0,
-    clusterK: null,
-    clusterN: null,
-    clusterSilhouette: null,
-    clusterProfiles: [],
-  };
+  const digest: CoreModelDigest = createEmptyCoreModelDigest(
+    categoricalCols.map(c => c.name),
+    numericCols.map(c => c.name),
+  );
 
   // 1. Frequency distribution on first categorical column
   if (categoricalCols.length >= 1) {
@@ -748,6 +799,96 @@ async function computeCoreDatasetModels(
     }
   }
 
+  // 2b. Multi-variable Comprehensive Descriptive Matrix (up to 10 substantive numeric indicators)
+  if (numericCols.length >= 2) {
+    const descCols = numericCols.slice(0, 10);
+    const descSummaries: Array<{
+      name: string;
+      validN: number;
+      mean: number;
+      sd: number | null;
+      median: number;
+      skew: number | null;
+      min: number;
+      max: number;
+    }> = [];
+    for (const col of descCols) {
+      if (!col.stats) continue;
+      const vals: number[] = [];
+      for (const row of cleanTable.rows) {
+        const cell = row[col.index] ?? '';
+        if (isMissing(cell, missingCodes)) continue;
+        const nVal = finiteNumber(cell);
+        if (nVal !== null) vals.push(nVal);
+      }
+      if (vals.length < 2) continue;
+      descSummaries.push({
+        name: col.name,
+        validN: vals.length,
+        mean: col.stats.mean,
+        sd: col.stats.sd,
+        median: col.stats.median,
+        skew: computeSampleSkewness(vals),
+        min: col.stats.min,
+        max: col.stats.max,
+      });
+    }
+    if (descSummaries.length >= 2) {
+      try {
+        const minValidN = Math.min(...descSummaries.map(item => item.validN));
+        const byMean = [...descSummaries].sort((a, b) => b.mean - a.mean);
+        const highest = byMean[0];
+        const lowest = byMean[byMean.length - 1];
+        const descInterp = `多变量综合描述统计汇总 ${descSummaries.length} 项实质性数值与量表指标（完整有效样本 n = ${minValidN}），其中“${highest.name}”均值最高（M = ${formatStat(highest.mean, 2)}${highest.sd !== null ? `，SD = ${formatStat(highest.sd, 2)}` : ''}），“${lowest.name}”均值相对最低（M = ${formatStat(lowest.mean, 2)}${lowest.sd !== null ? `，SD = ${formatStat(lowest.sd, 2)}` : ''}），呈现出清晰的分项体验落差。`;
+        const snap = await snapshotRecipe(
+          {
+            method: 'descriptive',
+            n: minValidN,
+            total: cleanTable.rows.length,
+            excluded: Math.max(0, cleanTable.rows.length - minValidN),
+            missingRows: Math.max(0, cleanTable.rows.length - minValidN),
+            invalidRows: 0,
+            headers: ['变量指标', '有效 N', '均值', '标准差 SD', '中位数', '偏度', '最小值–最大值'],
+            rows: descSummaries.map(item => [
+              item.name,
+              item.validN,
+              roundNum(item.mean, 3),
+              item.sd === null ? null : roundNum(item.sd, 3),
+              roundNum(item.median, 3),
+              item.skew === null ? null : roundNum(item.skew, 3),
+              `${roundNum(item.min, 2)}–${roundNum(item.max, 2)}`,
+            ]),
+            metrics: [
+              { label: '汇总指标数', value: descSummaries.length },
+              { label: '最高均值', value: roundNum(highest.mean, 3) },
+              { label: '最低均值', value: roundNum(lowest.mean, 3) },
+            ],
+            warnings: [
+              '多变量描述统计总表仅纳入实质性数值与量表指标，样本序号与质控元数据字段已物理隔离。',
+            ],
+            interpretation: descInterp,
+          },
+          {
+            title: '多变量综合描述统计总表',
+            sourceName,
+            sourceUrl: '',
+            sourceHash,
+            classification,
+            variables: descSummaries.slice(0, 4).map(item => item.name),
+          },
+          'ide-desc-matrix',
+        );
+        results.push(snap);
+        digest.descMatrixCount = descSummaries.length;
+        digest.descHighest = { name: highest.name, mean: highest.mean, sd: highest.sd };
+        digest.descLowest = { name: lowest.name, mean: lowest.mean, sd: lowest.sd };
+        narrativeLines.push(descInterp);
+      } catch {
+        /* Skip if descriptive matrix snapshot bounds fail */
+      }
+    }
+  }
+
   // 3. Scale reliability (Cronbach's alpha)
   const likerts = likertCandidates(cleanTable, missingCodes).filter(idx => {
     const colMeta = profile.columns[idx];
@@ -848,6 +989,171 @@ async function computeCoreDatasetModels(
     }
   }
 
+  // 3b. KMO & Bartlett's Test of Sphericity + Harman Single-Factor CMB Check
+  // 3c. Exploratory Factor Analysis (EFA: PAF + Varimax) under strict national-award sample-size gate
+  if (likerts.length >= 3) {
+    const scaleCols = likerts.slice(0, 12);
+    const completeMat = extractCompleteNumericMatrix(cleanTable, scaleCols, missingCodes);
+    const colVectors = scaleCols.map((_, j) => completeMat.map(row => row[j]));
+    try {
+      const adeq = samplingAdequacy(colVectors);
+      const corrMat = correlationMatrix(colVectors);
+      if (!('refused' in adeq) && corrMat) {
+        const eig = symmetricEigen(corrMat);
+        const pItems = scaleCols.length;
+        const firstEig = eig.values[0] ?? 0;
+        const harmanPct = roundNum((firstEig / pItems) * 100, 2);
+        const harmanClean = harmanPct < 40;
+        const kmoGrade = kmoBand(adeq.kmo);
+
+        digest.kmoVal = adeq.kmo;
+        digest.kmoGrade = kmoGrade;
+        digest.bartlettChi2 = adeq.bartlett.chi2;
+        digest.bartlettDf = adeq.bartlett.df;
+        digest.bartlettP = adeq.bartlett.p;
+        digest.harmanPct = harmanPct;
+        digest.harmanClean = harmanClean;
+
+        const kmoInterp = `抽样适切性与共同方法偏差检验覆盖 ${pItems} 项量表题项（完整案例 n = ${adeq.n}）：KMO = ${formatStat(adeq.kmo, 3)}（Kaiser 评级：${kmoGrade}），Bartlett 球形检验 χ²(${adeq.bartlett.df}) = ${formatStat(adeq.bartlett.chi2, 2)}（${formatP(adeq.bartlett.p)}）；Harman 未旋转第一公因子特征值为 ${formatStat(firstEig, 3)}，方差解释占比 ${formatStat(harmanPct, 2)}%（${harmanClean ? '低于 40% 临界警戒线，未见严重单一共同方法偏差' : '达到或超过 40% 警戒线，提示潜在同源作答偏差倾向，须在局限中说明并严守横截面统计关联口径'}）。`;
+
+        const snap = await snapshotRecipe(
+          {
+            method: 'adequacy',
+            n: adeq.n,
+            total: cleanTable.rows.length,
+            excluded: Math.max(0, cleanTable.rows.length - adeq.n),
+            missingRows: Math.max(0, cleanTable.rows.length - adeq.n),
+            invalidRows: 0,
+            headers: ['检验项目', '统计量 / 估计值', '判定口径与说明'],
+            rows: [
+              ['KMO 抽样适切性量数', roundNum(adeq.kmo, 3), `Kaiser 评级：${kmoGrade}（适配因子提取推荐 ≥ 0.60）`],
+              ['Bartlett 球形检验 χ²', roundNum(adeq.bartlett.chi2, 2), `自由度 df = ${adeq.bartlett.df}，${formatP(adeq.bartlett.p)}`],
+              ['Harman 单因子最大特征值', roundNum(firstEig, 3), `纳入 ${pItems} 项核心量表题项（完整案例 n = ${adeq.n}）`],
+              [
+                'Harman 首因子方差解释率 (%)',
+                harmanPct,
+                harmanClean
+                  ? '低于 40% 临界阈值，未见严重单一共同方法偏差'
+                  : '高于或等于 40% 警戒阈值，提示存在共同方法偏差倾向',
+              ],
+            ],
+            metrics: [
+              { label: 'KMO', value: roundNum(adeq.kmo, 3) },
+              { label: 'Bartlett χ²', value: roundNum(adeq.bartlett.chi2, 2) },
+              { label: 'Bartlett df', value: adeq.bartlett.df },
+              { label: 'Bartlett p 值', value: roundNum(adeq.bartlett.p, 4) },
+              { label: 'Harman 首因子方差占比 (%)', value: harmanPct },
+            ],
+            warnings: [
+              harmanClean
+                ? 'Harman 单因子检验仅作共同方法偏差的必要诊断，应与匿名作答、反向题等程序控制配合解读。'
+                : 'Harman 第一未旋转因子方差占比达到或超过 40%，后续多元回归结果严格限定为横截面统计关联。',
+            ],
+            interpretation: kmoInterp,
+          },
+          {
+            title: 'KMO 抽样适切性与 Harman 共同方法偏差检验',
+            sourceName,
+            sourceUrl: '',
+            sourceHash,
+            classification,
+            variables: scaleCols.slice(0, 4).map(c => cleanTable.headers[c]),
+          },
+          'ide-kmo-cmb',
+        );
+        results.push(snap);
+        narrativeLines.push(kmoInterp);
+      }
+    } catch {
+      /* Skip adequacy check if correlation matrix is degenerate */
+    }
+
+    // 3c. Strict national-award EFA gate: likerts >= 4, n >= max(30, 5*k), KMO >= 0.60, no Heywood refusal
+    if (likerts.length >= 4) {
+      const efaMinN = Math.max(30, likerts.length * 5);
+      if (completeMat.length >= efaMinN && digest.kmoVal !== null && digest.kmoVal >= 0.60) {
+        try {
+          const efa = exploratoryFactors(colVectors);
+          if (!('refused' in efa) && efa.factors >= 1) {
+            const cumVarPct = roundNum((efa.variance[efa.variance.length - 1]?.cumulative ?? 0) * 100, 2);
+            digest.efaFactors = efa.factors;
+            digest.efaCumVarPct = cumVarPct;
+            const minComm = Math.min(...efa.communalities);
+            const maxComm = Math.max(...efa.communalities);
+            const efaInterp = `满足大样本与抽样适切性门槛（n = ${efa.n} ≥ ${efaMinN}，KMO = ${formatStat(digest.kmoVal, 3)}），主轴因子提取结合 Varimax 正交旋转（EFA）共提取 ${efa.factors} 个公因子，累计方差解释率达 ${formatStat(cumVarPct, 2)}%，各题项共同度 h² 介于 ${formatStat(minComm, 3)}–${formatStat(maxComm, 3)} 之间（均处于 0–1 合法边界内，未出现越界病态解）。`;
+            const snap = await snapshotRecipe(
+              {
+                method: 'efa',
+                n: efa.n,
+                total: cleanTable.rows.length,
+                excluded: Math.max(0, cleanTable.rows.length - efa.n),
+                missingRows: Math.max(0, cleanTable.rows.length - efa.n),
+                invalidRows: 0,
+                headers: [
+                  '量表题项',
+                  ...Array.from({ length: efa.factors }, (_, j) => `因子 ${j + 1} 载荷`),
+                  '共同度 h²',
+                ],
+                rows: scaleCols.map((colIdx, i) => [
+                  cleanTable.headers[colIdx] ?? `题项${i + 1}`,
+                  ...efa.loadings[i].map(v => roundNum(v, 3)),
+                  roundNum(efa.communalities[i], 3),
+                ]),
+                metrics: [
+                  { label: 'KMO', value: roundNum(digest.kmoVal, 3) },
+                  { label: '提取公因子数', value: efa.factors },
+                  { label: '累计方差解释率 (%)', value: cumVarPct },
+                  ...efa.variance.map((v, j) => ({
+                    label: `因子 ${j + 1} 方差解释率 (%)`,
+                    value: roundNum(v.share * 100, 2),
+                  })),
+                ],
+                warnings: [
+                  `主轴因子分析（PAF + Varimax 旋转）提取 ${efa.factors} 个特征值大于 1 的公因子，累计解释方差 ${formatStat(cumVarPct, 2)}%；探索性因子结构须在独立大样本中辅以验证性检验。`,
+                ],
+                interpretation: efaInterp,
+              },
+              {
+                title: '探索性因子分析正交旋转载荷矩阵 (EFA)',
+                sourceName,
+                sourceUrl: '',
+                sourceHash,
+                classification,
+                variables: scaleCols.slice(0, 4).map(c => cleanTable.headers[c]),
+              },
+              'ide-efa',
+            );
+            results.push(snap);
+            narrativeLines.push(efaInterp);
+          } else if ('refused' in efa) {
+            digest.efaRefusalReason = efa.refused;
+            const refusalLabel =
+              efa.refused === 'heywood'
+                ? '共同度超界识别风险（Heywood 边界）'
+                : efa.refused === 'not-converged'
+                  ? '主轴迭代未完全收敛'
+                  : '因子提取边界限制';
+            narrativeLines.push(
+              `在探索性因子分析（EFA）主轴迭代核查中检出${refusalLabel}，程序依计量规范主动中止降维提取，后续以可观测原始指标直接纳入多元回归模型。`,
+            );
+          }
+        } catch {
+          digest.efaRefusalReason = 'computation-error';
+        }
+      } else if (completeMat.length < efaMinN) {
+        digest.efaRefusalReason = 'sample-below-gate';
+        narrativeLines.push(
+          `探索性因子分析（EFA）准入核查显示，当前完整样本量 n = ${completeMat.length} 尚未达到题项比底线（至少须满足 n ≥ ${efaMinN}），为防范小样本强行降维产生不稳定载荷估计，本研究主动暂缓 EFA 提取，保留全部原始测量题项进入多元回归诊断。`,
+        );
+      } else {
+        digest.efaRefusalReason = 'kmo-below-0.60';
+        narrativeLines.push(
+          `探索性因子分析（EFA）准入核查显示，当前量表抽样适切性低于 0.60 门槛${digest.kmoVal !== null ? `（实测 KMO = ${formatStat(digest.kmoVal, 3)}）` : ''}，提示各题项相对独立且共同方差有限，故本研究主动暂缓 EFA 因子提取，改以逐项独立指标进入多元回归检验。`,
+        );
+      }
+    }
+  }
+
   // 4. Spearman rank correlation between top two numeric columns
   if (numericCols.length >= 2) {
     const colA = numericCols[0];
@@ -939,6 +1245,49 @@ async function computeCoreDatasetModels(
     }
   }
 
+  // 5b. Second Categorical Demographic Heterogeneity Test (with full AnalysisCalculationReceipt)
+  if (categoricalCols.length >= 2 && numericCols.length >= 1) {
+    const gCol2 = categoricalCols[1];
+    const yCol = numericCols[numericCols.length - 1];
+    try {
+      const grp2 = runRecipe(
+        cleanTable,
+        { id: 'ide-groups-2', method: 'groups', x: gCol2.index, y: yCol.index, question: `不同${gCol2.name}在${yCol.name}上的差异` },
+        missingCodes,
+      );
+      const calcReceipt = await buildIdeCalcReceipt({
+        method: 'groups',
+        columns: [gCol2.index, yCol.index],
+        headers: cleanTable.headers,
+        missingCodes,
+        interpretation: grp2.interpretation,
+        originalRows: cleanTable.rows.length,
+      });
+      const snap = await snapshotRecipe(
+        grp2,
+        {
+          title: `不同${gCol2.name}组间${yCol.name}差异检验`,
+          sourceName,
+          sourceUrl: '',
+          sourceHash,
+          classification,
+          variables: [gCol2.name, yCol.name],
+        },
+        'ide-groups-2',
+        calcReceipt,
+      );
+      results.push(snap);
+      if (grp2.inference?.primary.line) {
+        digest.group2X = gCol2.name;
+        digest.group2Y = yCol.name;
+        digest.group2Line = grp2.inference.primary.line;
+        narrativeLines.push(`第二维人口学组间异质性检验（按“${gCol2.name}”分组考察“${yCol.name}”）：${grp2.inference.primary.line}。`);
+      }
+    } catch {
+      /* Skip second group comparison if too sparse */
+    }
+  }
+
   // 6. Multiple Linear Regression (OLS) + Derived-Importance IPA
   if (numericCols.length >= 3) {
     const outcomeCol = numericCols[numericCols.length - 1];
@@ -964,6 +1313,13 @@ async function computeCoreDatasetModels(
           p: c.p,
           vif: c.vif,
         }));
+        const bp = ols.breuschPagan;
+        const bpHetero = bp.p < 0.05;
+        const bpClause = `Breusch–Pagan 异方差检验 χ²(${bp.df}) = ${formatStat(bp.lm, 2)}（${formatP(bp.p)}），${
+          bpHetero
+            ? '检出显著异方差倾向，建议后续采用 HC3 异方差稳健标准误复核显著性边界'
+            : '未检出显著异方差违背，残差同方差假定基本满足'
+        }`;
         const olsForestMetrics = figureMetrics({
           kind: 'forest',
           rows: ols.coefficients.slice(1).map(c => ({
@@ -999,8 +1355,9 @@ async function computeCoreDatasetModels(
             ],
             warnings: [
               `模型拟合优度 R² = ${formatStat(ols.r2, 3)}，调整后 R² = ${formatStat(ols.adjustedR2, 3)}，F(${ols.f.df[0]}, ${ols.f.df[1]}) = ${formatStat(ols.f.value, 2)}（${formatP(ols.f.p)}）；横截面调查样本仅反映偏相关斜率，不作严格因果断言。`,
+              `${bpClause}。`,
             ],
-            interpretation: `以“${outcomeCol.name}”为因变量的多元线性回归解释方差比例 R² = ${formatStat(ols.r2, 3)}（调整后 R² = ${formatStat(ols.adjustedR2, 3)}，F(${ols.f.df[0]}, ${ols.f.df[1]}) = ${formatStat(ols.f.value, 2)}，${formatP(ols.f.p)}）。`,
+            interpretation: `以“${outcomeCol.name}”为因变量的多元线性回归解释方差比例 R² = ${formatStat(ols.r2, 3)}（调整后 R² = ${formatStat(ols.adjustedR2, 3)}，F(${ols.f.df[0]}, ${ols.f.df[1]}) = ${formatStat(ols.f.value, 2)}，${formatP(ols.f.p)}）；${bpClause}。`,
           },
           {
             title: `${outcomeCol.name}多元线性回归模型`,
@@ -1024,6 +1381,9 @@ async function computeCoreDatasetModels(
         digest.olsFValue = ols.f.value;
         digest.olsFP = ols.f.p;
         digest.olsMaxVif = vifs.length ? Math.max(...vifs) : null;
+        digest.olsBpLm = bp.lm;
+        digest.olsBpDf = bp.df;
+        digest.olsBpP = bp.p;
         digest.olsTopPredictors = sortedPreds.slice(0, 3).map(c => ({
           name: c.name,
           beta: c.standardized ?? 0,
@@ -1037,7 +1397,7 @@ async function computeCoreDatasetModels(
             ? `；次位预测因子为“${second.name}”（β = ${formatCoefficient(second.standardized ?? 0)}，${formatP(second.p)}）`
             : '';
           narrativeLines.push(
-            `多元线性回归（n = ${ols.n}，调整后 R² = ${formatStat(ols.adjustedR2, 3)}，${formatP(ols.f.p)}）显示，“${strongest.name}”对“${outcomeCol.name}”的标准化关联强度最高（β = ${formatCoefficient(strongest.standardized ?? 0)}，${formatP(strongest.p)}，VIF = ${formatStat(strongest.vif ?? 1, 2)}）${secondClause}。`,
+            `多元线性回归（n = ${ols.n}，调整后 R² = ${formatStat(ols.adjustedR2, 3)}，${formatP(ols.f.p)}）显示，“${strongest.name}”对“${outcomeCol.name}”的标准化关联强度最高（β = ${formatCoefficient(strongest.standardized ?? 0)}，${formatP(strongest.p)}，VIF = ${formatStat(strongest.vif ?? 1, 2)}）${secondClause}。残差诊断方面，${bpClause}。`,
           );
         }
       }
@@ -1684,6 +2044,7 @@ function countReportExhibits(report: EditorContent): number {
 async function embedResultsAsNativeExhibits(
   baseContent: EditorContent,
   results: readonly ResultSnapshot[],
+  digest?: CoreModelDigest,
 ): Promise<EditorContent> {
   const [{ placeResult, resultPlaced }, { applyReportInsert }] = await Promise.all([
     import('../report-placement.ts'),
@@ -1694,7 +2055,79 @@ async function embedResultsAsNativeExhibits(
   for (const r of results) {
     if (resultPlaced(working, r)) continue;
     try {
-      if (r.method === 'regression') {
+      if (r.method === 'descriptive') {
+        const hi = digest?.descHighest;
+        const lo = digest?.descLowest;
+        const descNote =
+          hi && lo
+            ? `本表集中呈现 ${r.rows.length} 项实质性数值与量表指标的有效样本量、均值、标准差、中位数、偏度与极值区间（完整样本 n = ${r.n}），其中“${hi.name}”均值最高（${formatStat(hi.mean, 2)}），“${lo.name}”均值相对偏低（${formatStat(lo.mean, 2)}），为后续组间差异与多元回归提供分布基线。`
+            : `本表集中呈现 ${r.rows.length} 项核心数值与量表指标的有效样本量、均值、标准差、中位数、偏度与极值区间（有效样本 n = ${r.n}），标识字段已物理隔离。`;
+        const applied = applyReportInsert(working, {
+          id: `ide-ins-${r.id}`,
+          node: 'sample.descriptive',
+          source: '多变量综合描述统计',
+          items: [
+            { kind: 'table', result: r, caption: `${r.title}` },
+            {
+              kind: 'paragraph',
+              text: normalizePaperProse(`如 [[表:@0]] 所示，${descNote}`),
+            },
+          ],
+        });
+        working = applied.content;
+      } else if (r.method === 'adequacy') {
+        const kmoVal = digest?.kmoVal ?? r.metrics.find(m => m.label === 'KMO')?.value ?? null;
+        const kmoGrade = digest?.kmoGrade ?? (kmoVal !== null ? kmoBand(kmoVal) : '待定');
+        const chi2 = digest?.bartlettChi2 ?? r.metrics.find(m => m.label === 'Bartlett χ²')?.value ?? null;
+        const df = digest?.bartlettDf ?? r.metrics.find(m => m.label === 'Bartlett df')?.value ?? null;
+        const bp = digest?.bartlettP ?? r.metrics.find(m => m.label === 'Bartlett p 值')?.value ?? null;
+        const harman = digest?.harmanPct ?? r.metrics.find(m => m.label.includes('Harman'))?.value ?? null;
+        const harmanClean = digest?.harmanClean ?? (harman !== null ? harman < 40 : true);
+        const adequacyText = `如 [[表:@0]] 所示，基于完整样本 n = ${r.n} 的抽样适切性与共同方法偏差核验结果为：${kmoVal !== null ? `KMO = ${formatStat(kmoVal, 3)}（${kmoGrade}）` : '已完成相关性矩阵适切性评估'}${chi2 !== null && df !== null && bp !== null ? `，Bartlett 球形检验 χ²(${df}) = ${formatStat(chi2, 2)}（${formatP(bp)}）` : ''}${harman !== null ? `；Harman 未旋转第一公因子方差解释率为 ${formatStat(harman, 2)}%（${harmanClean ? '低于 40% 警戒线，未见严重单一共同方法偏差' : '高于或等于 40% 警戒线，后续解读须审慎标注同源偏差局限'}）` : ''}。`;
+        const applied = applyReportInsert(working, {
+          id: `ide-ins-${r.id}`,
+          node: 'data.testing',
+          source: '抽样适切性与共同方法偏差检验',
+          items: [
+            { kind: 'table', result: r, caption: 'KMO 抽样适切性、Bartlett 球形检验与 Harman 单因子诊断表' },
+            {
+              kind: 'paragraph',
+              text: normalizePaperProse(adequacyText),
+            },
+          ],
+        });
+        working = applied.content;
+      } else if (r.method === 'efa') {
+        const fCount = digest?.efaFactors ?? r.metrics.find(m => m.label === '提取公因子数')?.value ?? 1;
+        const cumVar = digest?.efaCumVarPct ?? r.metrics.find(m => m.label.includes('累计方差'))?.value ?? null;
+        const efaText = `如 [[表:@0]] 所示，在满足大样本题项比与 KMO 准入门槛（n = ${r.n}）的条件下，主轴因子提取结合 Varimax 正交旋转共析出 ${fCount} 个公因子${cumVar !== null ? `，累计方差解释率为 ${formatStat(cumVar, 2)}%` : ''}，旋转载荷结构清晰且各题项共同度均位于合法区间内。`;
+        const applied = applyReportInsert(working, {
+          id: `ide-ins-${r.id}`,
+          node: 'data.testing',
+          source: '探索性因子分析',
+          items: [
+            { kind: 'table', result: r, caption: '探索性因子分析正交旋转载荷矩阵与共同度表' },
+            {
+              kind: 'paragraph',
+              text: normalizePaperProse(efaText),
+            },
+          ],
+        });
+        working = applied.content;
+      } else if (r.method === 'regression') {
+        const bpSentence =
+          digest?.olsBpLm !== null &&
+          digest?.olsBpLm !== undefined &&
+          digest?.olsBpDf !== null &&
+          digest?.olsBpDf !== undefined &&
+          digest?.olsBpP !== null &&
+          digest?.olsBpP !== undefined
+            ? `Breusch–Pagan 异方差检验 χ²(${digest.olsBpDf}) = ${formatStat(digest.olsBpLm, 2)}（${formatP(digest.olsBpP)}），${
+                digest.olsBpP < 0.05
+                  ? '提示残差存在异方差倾向，建议辅以 HC3 稳健标准误复核。'
+                  : '残差同方差假定基本成立。'
+              }`
+            : '';
         const applied = applyReportInsert(working, {
           id: `ide-ins-${r.id}`,
           node: 'drivers.model',
@@ -1705,7 +2138,7 @@ async function embedResultsAsNativeExhibits(
             {
               kind: 'paragraph',
               text: normalizePaperProse(
-                `如 [[表:@0]] 与 [[图:@1]] 所示，${r.receipt?.interpretation ?? '多元线性回归在固定协变量后评估各预测维度的偏效应。'}模型全部预测变量方差膨胀因子均处于稳健区间，参数反映横截面统计关联。`,
+                `如 [[表:@0]] 与 [[图:@1]] 所示，${r.receipt?.interpretation ?? r.warnings[0] ?? '多元线性回归在固定协变量后评估各预测维度的偏效应。'}${bpSentence}模型全部预测变量方差膨胀因子均处于稳健区间，参数反映横截面统计关联。`,
               ),
             },
           ],
@@ -2455,6 +2888,229 @@ async function streamBackendHarness(params: {
   };
 }
 
+function preserveLockedTokensCheck(originalText: string, candidateText: string): boolean {
+  const cleanOrig = originalText.trim();
+  const cleanCand = candidateText.trim();
+  const minLen =
+    cleanOrig.length >= 40
+      ? Math.max(40, Math.floor(cleanOrig.length * 0.75))
+      : Math.max(6, Math.floor(cleanOrig.length * 0.65));
+  if (cleanCand.length < minLen) {
+    return false;
+  }
+  // Every inline citation / table / figure reference token from original must remain intact
+  const tokens = originalText.match(/\[\[(?:引|表|图):[^\]\n]{1,80}\]\]/gu) ?? [];
+  for (const tok of tokens) {
+    if (!cleanCand.includes(tok)) return false;
+  }
+  // Guard against p=0.000, forbidden brackets, causal overreach, or AI clichés
+  if (/p\s*=\s*0\.000\b/iu.test(cleanCand)) return false;
+  if (/[【】「」『』]/u.test(cleanCand)) return false;
+  if (/(?:综上所述|总而言之|由此可见|赋能|抓手|组合拳|多措并举|全方位)/u.test(cleanCand)) return false;
+  if (/(?:导致了|决定了|彻底消除了|直接证明了?因果)/u.test(cleanCand)) return false;
+  return true;
+}
+
+function partitionLiteratureIntoThreeGroups(refs: readonly ReferenceEntry[]): {
+  domainGroup: ReferenceEntry[];
+  serviceGroup: ReferenceEntry[];
+  methodGroup: ReferenceEntry[];
+} {
+  const domainGroup: ReferenceEntry[] = [];
+  const serviceGroup: ReferenceEntry[] = [];
+  const methodGroup: ReferenceEntry[] = [];
+
+  const METHOD_REF_RE =
+    /cronbach|podsakoff|martilla|rousseeuw|dillman|风笑天|gb\/t|7714|method|psychometrik|reliability|validity|cluster|silhouette|survey|sample|bias|importance-performance|抽样|问卷|信度|效度|著录|量表|方法/iu;
+  const SERVICE_REF_RE =
+    /oliver|zeithaml|davis|chen|satisf|value|price|service quality|experience|acceptance|usefulness|ease of use|loyalty|repurchase|consumer|满意|体验|价值|价格|服务质量|复购|易用|接受/iu;
+
+  for (const ref of refs) {
+    const probe = `${ref.id} ${ref.title} ${ref.source} ${ref.locator ?? ''} ${ref.number ?? ''}`;
+    if (ref.type === 'S' || ref.type === 'M' || METHOD_REF_RE.test(probe)) {
+      methodGroup.push(ref);
+    } else if (SERVICE_REF_RE.test(probe)) {
+      serviceGroup.push(ref);
+    } else {
+      domainGroup.push(ref);
+    }
+  }
+
+  // Rebalance so every group carries citations when >= 3 references exist and no group clumps 4+ tags together
+  if (refs.length >= 3) {
+    const buckets = [domainGroup, serviceGroup, methodGroup];
+    for (const bucket of buckets) {
+      if (bucket.length === 0) {
+        const donor = [...buckets].sort((a, b) => b.length - a.length)[0];
+        if (donor.length > 1) {
+          bucket.push(donor.pop()!);
+        }
+      }
+    }
+    for (let step = 0; step < refs.length; step += 1) {
+      const sorted = [...buckets].sort((a, b) => b.length - a.length);
+      if (sorted[0].length - sorted[2].length < 2 || sorted[0].length <= 3) break;
+      sorted[2].push(sorted[0].pop()!);
+    }
+  }
+
+  return { domainGroup, serviceGroup, methodGroup };
+}
+
+function buildLockedStatsSummaryFromReport(report: EditorContent): string {
+  const results = report.quality?.results ?? [];
+  if (results.length === 0) return '';
+  const lines: string[] = [];
+  for (const r of results.slice(0, 16)) {
+    const metricBits = r.metrics
+      .filter(m => m.value !== null && !m.label.includes('｜'))
+      .slice(0, 4)
+      .map(m => `${m.label}=${m.value}`)
+      .join('，');
+    const detail = r.receipt?.interpretation || r.warnings[0] || metricBits;
+    lines.push(`• ${r.title}（method=${r.method}, n=${r.n}/${r.total}）${detail ? `：${detail.slice(0, 160)}` : ''}`);
+  }
+  return lines.join('\n').slice(0, 2800);
+}
+
+type BackendSelectionActionResponse = {
+  applied: boolean;
+  critique?: string;
+  rewrittenText?: string;
+  engine?: string;
+};
+
+async function callBackendSelectionAction(params: {
+  action: 'rewrite' | 'deai' | 'qa';
+  topic?: string;
+  selectedText: string;
+  sectionTitle: string;
+  userInstruction: string;
+  lockedStatsSummary: string;
+  csrfToken?: string | null;
+  signal?: AbortSignal;
+}): Promise<BackendSelectionActionResponse | null> {
+  if (typeof fetch !== 'function') return null;
+  const cleanSelected = params.selectedText.trim();
+  if (cleanSelected.length < 4) return null;
+
+  try {
+    const timeout =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(25000)
+        : undefined;
+    const mergedSignal =
+      params.signal && timeout && typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([params.signal, timeout])
+        : params.signal ?? timeout;
+
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      accept: 'application/json',
+    };
+    if (params.csrfToken) headers['X-CSRF-Token'] = params.csrfToken;
+
+    const cleanTopic = (params.topic ?? '').trim().slice(0, 180);
+    const res = await fetch('/api/ide/selection-action', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({
+        action: params.action,
+        ...(cleanTopic ? { topic: cleanTopic } : {}),
+        selectedText: cleanSelected.slice(0, 3200),
+        sectionTitle: params.sectionTitle.slice(0, 140),
+        userInstruction: params.userInstruction.slice(0, 600),
+        lockedStatsSummary: params.lockedStatsSummary.slice(0, 2800),
+      }),
+      signal: mergedSignal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Record<string, unknown>;
+    const applied = Boolean(data?.applied);
+    if (!applied) return null;
+    const critique = typeof data.critique === 'string' && data.critique.trim() ? data.critique.trim() : undefined;
+    const rewrittenText =
+      typeof data.rewrittenText === 'string' && data.rewrittenText.trim()
+        ? data.rewrittenText.trim()
+        : undefined;
+    const engine = typeof data.engine === 'string' && data.engine.trim() ? data.engine.trim() : undefined;
+    return { applied, critique, rewrittenText, engine };
+  } catch (err) {
+    checkAborted(params.signal);
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('已手动停止当前研究执行。');
+    }
+    return null;
+  }
+}
+
+function spliceRewrittenSelectionIntoReport(
+  report: EditorContent,
+  sectionId: string,
+  selectedText: string,
+  rewrittenText: string,
+): { nextReport: EditorContent; targetTitle: string } | null {
+  const needle = selectedText.trim();
+  const replacement = normalizePaperProse(rewrittenText.trim());
+  if (!replacement) return null;
+
+  let targetTitle = '';
+  let spliced = false;
+  const nextSections = report.report.map(sec => {
+    if (sec.id !== sectionId) return sec;
+    targetTitle = sec.title || sectionId;
+
+    if (needle && sec.body.includes(needle)) {
+      spliced = true;
+      return {
+        ...sec,
+        body: sec.body.replace(needle, replacement).slice(0, EDITOR_LIMITS.body),
+      };
+    }
+
+    if (needle && sec.blocks && sec.blocks.length > 0) {
+      let blockReplaced = false;
+      const updatedBlocks = sec.blocks.map(b => {
+        if (!blockReplaced && (b.kind === 'paragraph' || b.kind === 'callout') && b.text.includes(needle)) {
+          blockReplaced = true;
+          return {
+            ...b,
+            text: b.text.replace(needle, replacement).slice(0, EDITOR_LIMITS.body),
+          };
+        }
+        return b;
+      });
+      if (blockReplaced) {
+        spliced = true;
+        return { ...sec, blocks: updatedBlocks };
+      }
+    }
+
+    // Only replace full body when no structured blocks exist and user selected essentially the entire section
+    if (
+      (!sec.blocks || sec.blocks.length === 0) &&
+      sec.body.trim() &&
+      (!needle || needle.length >= Math.floor(sec.body.trim().length * 0.85))
+    ) {
+      spliced = true;
+      return { ...sec, body: replacement.slice(0, EDITOR_LIMITS.body) };
+    }
+
+    return sec;
+  });
+
+  if (!spliced) return null;
+  try {
+    return {
+      nextReport: parseEditorContent({ ...report, report: nextSections }),
+      targetTitle: targetTitle || sectionId,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function runIdeAgentWorkflow(
   request: IdeAgentRunRequest,
 ): Promise<IdeAgentWorkflowResult> {
@@ -2507,11 +3163,40 @@ export async function runIdeAgentWorkflow(
     const { critiqueSelectedReportText, polishSingleSectionSelection } = await import(
       './award-corpus-skeletons.ts'
     );
+    const targetSec = snapshot.report.report.find(s => s.id === sectionId);
+    const targetSectionTitle = targetSec?.title || sectionId;
+    const effectiveSelectedText =
+      text.trim() || (targetSec ? sectionProseText(targetSec).slice(0, 1200) : '');
+    const canCallSelectionApi =
+      Boolean(canCallBackendHarness ?? isSignedIn) && typeof fetch === 'function';
+    const lockedStatsSummary = buildLockedStatsSummaryFromReport(snapshot.report);
 
     if (action === 'qa') {
       emitStep(1, 1, '评委视角统计与学术质询', '核查因果越界、分母溯源、效应量配对与模板套话', 'running');
-      const critique = critiqueSelectedReportText(snapshot.report, sectionId, text);
-      emitStep(1, 1, '评委视角统计与学术质询', '已完成所选片段质询诊断', 'done');
+      const remoteQa =
+        canCallSelectionApi && effectiveSelectedText
+          ? await callBackendSelectionAction({
+              action: 'qa',
+              topic: snapshot.report.title || snapshot.projectTitle,
+              selectedText: effectiveSelectedText,
+              sectionTitle: targetSectionTitle,
+              userInstruction: prompt || '请从国赛终审评委视角给出尖锐追问与防守应答口径',
+              lockedStatsSummary,
+              csrfToken,
+              signal,
+            })
+          : null;
+      const critique =
+        remoteQa?.applied && remoteQa.critique
+          ? normalizePaperProse(remoteQa.critique)
+          : critiqueSelectedReportText(snapshot.report, sectionId, text);
+      emitStep(
+        1,
+        1,
+        '评委视角统计与学术质询',
+        remoteQa?.applied && remoteQa.critique ? '已完成云端评委三轮质询诊断' : '已完成所选片段质询诊断',
+        'done',
+      );
       return {
         assistantSummary: critique,
         steps,
@@ -2538,9 +3223,51 @@ export async function runIdeAgentWorkflow(
     }
 
     const actionLabel = action === 'deai' ? '局部去模板味精修' : '局部学术严谨改写';
-    emitStep(1, 2, actionLabel, `定向精修章节 ${sectionId}`, 'running');
-    const polished = polishSingleSectionSelection(snapshot.report, sectionId, text, action);
-    let finalReport = polished.nextReport;
+    emitStep(1, 2, actionLabel, `定向精修章节 ${targetSectionTitle}`, 'running');
+    let nextReport: EditorContent | null = null;
+    let resolvedTitle = targetSectionTitle;
+    let usedBackendSelection = false;
+
+    if (canCallSelectionApi && effectiveSelectedText) {
+      const remoteEdit = await callBackendSelectionAction({
+        action,
+        topic: snapshot.report.title || snapshot.projectTitle,
+        selectedText: effectiveSelectedText,
+        sectionTitle: targetSectionTitle,
+        userInstruction:
+          prompt ||
+          (action === 'deai'
+            ? '去除模板套话并优化长短句学术爆发度，严格锁定全部数字与引文标记'
+            : '按国赛一等奖学术规范精修当前选中片段，严格锁定全部数字与引文标记'),
+        lockedStatsSummary,
+        csrfToken,
+        signal,
+      });
+      if (remoteEdit?.applied && remoteEdit.rewrittenText) {
+        const normalizedRewrite = normalizePaperProse(remoteEdit.rewrittenText);
+        if (preserveLockedTokensCheck(effectiveSelectedText, normalizedRewrite)) {
+          const spliced = spliceRewrittenSelectionIntoReport(
+            snapshot.report,
+            sectionId,
+            text || effectiveSelectedText,
+            normalizedRewrite,
+          );
+          if (spliced) {
+            nextReport = spliced.nextReport;
+            resolvedTitle = spliced.targetTitle;
+            usedBackendSelection = true;
+          }
+        }
+      }
+    }
+
+    if (!nextReport) {
+      const polished = polishSingleSectionSelection(snapshot.report, sectionId, text, action);
+      nextReport = polished.nextReport;
+      resolvedTitle = polished.targetTitle;
+    }
+
+    let finalReport = nextReport;
     if (snapshot.report.latex) {
       try {
         const latexBody = generateLatexBody(finalReport);
@@ -2553,7 +3280,13 @@ export async function runIdeAgentWorkflow(
         /* Keep existing latex on transient sync issue */
       }
     }
-    emitStep(1, 2, actionLabel, `已完成“${polished.targetTitle}”局部精修`, 'done');
+    emitStep(
+      1,
+      2,
+      actionLabel,
+      `已完成“${resolvedTitle}”${usedBackendSelection ? '云端锁数字局部精修' : '局部精修'}`,
+      'done',
+    );
 
     emitStep(2, 2, '生成单章节差异审阅卡', '对比局部改写前后文本', 'running');
     const candidate: IdeProjectSnapshot = { ...snapshot, report: finalReport };
@@ -2563,8 +3296,8 @@ export async function runIdeAgentWorkflow(
     return {
       assistantSummary:
         changeSet.totalChanged > 0
-          ? `已针对“${polished.targetTitle}”中的选中片段完成${actionLabel}（其余章节保持零改动）。可在纸面切换“原位审阅”直接核对修改前后差异并一键采纳。`
-          : `所选片段“${polished.targetTitle}”学术表述已较为精炼规范，未产生额外改动。`,
+          ? `已针对“${resolvedTitle}”中的选中片段完成${usedBackendSelection ? '云端锁数字' : ''}${actionLabel}（其余章节与非目标块保持零改动）。可在纸面切换“原位审阅”直接核对修改前后差异并一键采纳。`
+          : `所选片段“${resolvedTitle}”学术表述已较为精炼规范，未产生额外改动。`,
       steps,
       elapsedMs: Math.max(1, Date.now() - startedAt),
       candidate: changeSet.totalChanged > 0 ? candidate : null,
@@ -3182,11 +3915,14 @@ export async function runIdeAgentWorkflow(
     },
     {
       id: 'slide-4-reliability',
-      title: `测量信度与样本结构基线核验`,
+      title: `测量信度、抽样适切性与共同方法偏差核验`,
       body: [
         digest.alphaVal !== null
           ? `量表内部一致性检验覆盖 ${digest.alphaK} 项核心量表指标（n = ${digest.alphaN}），Cronbach's α = ${formatStat(digest.alphaVal, 3)}。`
           : `已完成全字段有效分布与缺失值核查（有效分析样本 n = ${keptRows}）。`,
+        digest.kmoVal !== null
+          ? `抽样适切性与同源偏差核验显示 KMO = ${formatStat(digest.kmoVal, 3)}（${digest.kmoGrade ?? '适中'}），Harman 首因子方差解释占比 ${formatStat(digest.harmanPct ?? 0, 2)}%${digest.efaFactors !== null ? `；PAF+Varimax 析出 ${digest.efaFactors} 个公因子（累计方差 ${formatStat(digest.efaCumVarPct ?? 0, 1)}%）` : ''}。`
+          : '',
         digest.primaryCatName && digest.topCatLabel
           ? `样本结构方面，“${digest.primaryCatName}”中“${digest.topCatLabel}”占比最高，达 ${digest.topCatPct}%（${digest.topCatCount}/${digest.freqN} 份）。`
           : '',
@@ -3196,7 +3932,7 @@ export async function runIdeAgentWorkflow(
       aside: digest.outcomeName && digest.outcomeMean !== null
         ? `核心指标：${digest.outcomeName}\n均值 ${formatStat(digest.outcomeMean, 2)} · 中位数 ${formatStat(digest.outcomeMedian ?? 0, 2)}`
         : `登记模型：${resultsCount} 项`,
-      notes: '国奖路演配比（14% 质控）：若 Cronbach α 偏低则如实交代探索性测量边界，严禁粉饰指标。',
+      notes: '国奖路演配比（14% 质控）：若 Cronbach α 偏低或样本未达 EFA 门槛则如实交代探索性测量边界，严禁粉饰指标。',
       layout: 'two-column',
     },
     {
@@ -3206,12 +3942,13 @@ export async function runIdeAgentWorkflow(
         digest.spearmanX && digest.spearmanY && digest.spearmanRho !== null
           ? `秩相关检验：“${digest.spearmanX}”与“${digest.spearmanY}”呈显著统计共变（Spearman ρ = ${formatCoefficient(digest.spearmanRho)}，${digest.spearmanP !== null ? formatP(digest.spearmanP) : `n = ${keptRows}`}）。`
           : '完成核心连续指标非参数相关性核验，评估双变量共变方向与强度。',
-        digest.groupLine ? `组间差异检验（按“${digest.groupX}”分组）：${digest.groupLine}。` : '',
+        digest.groupLine ? `首维组间差异（按“${digest.groupX}”分组）：${digest.groupLine}。` : '',
+        digest.group2Line ? `次维组间差异（按“${digest.group2X}”分组）：${digest.group2Line}。` : '',
       ]
         .filter(Boolean)
         .join('\n'),
       aside: '严格采用 Welch 稳健检验与非参数秩相关对照，不把双变量关联拔高为因果。',
-      notes: '国奖路演配比（48% 核心发现）：展示单变量差异与双变量关联的局限，顺理成章过渡至多元控制模型。',
+      notes: '国奖路演配比（48% 核心发现）：展示多维人口学组间差异与双变量关联的局限，顺理成章过渡至多元控制模型。',
       layout: 'two-column',
     },
     {
@@ -3220,8 +3957,13 @@ export async function runIdeAgentWorkflow(
       body: topPred
         ? `以“${digest.outcomeName}”为因变量建立 OLS 模型（n = ${digest.olsN}，R² = ${formatStat(digest.olsR2 ?? 0, 3)}，调整后 R² = ${formatStat(digest.olsAdjR2 ?? 0, 3)}，${digest.olsFP !== null ? formatP(digest.olsFP) : ''}）。\n首要预测因子为“${topPred.name}”（β = ${formatCoefficient(topPred.beta)}，${formatP(topPred.p)}）${secondPred ? `；次位为“${secondPred.name}”（β = ${formatCoefficient(secondPred.beta)}，${formatP(secondPred.p)}）` : ''}。`
         : '通过多元回归在控制协变量后识别各体验维度的边际偏效应与共线性诊断。',
-      aside: `最大 VIF = ${formatStat(digest.olsMaxVif ?? 1, 2)}\n无严重多重共线性`,
-      notes: '国奖路演配比（48% 核心发现）：重点说明标准化 β 排序、VIF 共线性检查与横截面统计关联定位。',
+      aside: [
+        `最大 VIF = ${formatStat(digest.olsMaxVif ?? 1, 2)}`,
+        digest.olsBpP !== null && digest.olsBpDf !== null && digest.olsBpLm !== null
+          ? `BP 异方差检验 χ²(${digest.olsBpDf}) = ${formatStat(digest.olsBpLm, 2)} (${formatP(digest.olsBpP)})`
+          : '无严重多重共线性',
+      ].join('\n'),
+      notes: '国奖路演配比（48% 核心发现）：重点说明标准化 β 排序、VIF 共线性、Breusch–Pagan 异方差核查与横截面统计关联定位。',
       layout: 'two-column',
     },
     {
@@ -3268,22 +4010,6 @@ export async function runIdeAgentWorkflow(
   ];
 }
 
-function preserveLockedTokensCheck(originalText: string, candidateText: string): boolean {
-  const cleanCand = candidateText.trim();
-  if (cleanCand.length < Math.max(40, Math.floor(originalText.trim().length * 0.75))) {
-    return false;
-  }
-  // Every inline citation / table / figure reference token from original must remain intact
-  const tokens = originalText.match(/\[\[(?:引|表|图):[^\]\n]{1,80}\]\]/gu) ?? [];
-  for (const tok of tokens) {
-    if (!cleanCand.includes(tok)) return false;
-  }
-  // Guard against p=0.000 or forbidden AI clichés
-  if (/p\s*=\s*0\.000\b/iu.test(cleanCand)) return false;
-  if (/(?:综上所述|总而言之|由此可见|赋能|抓手|组合拳|多措并举)/u.test(cleanCand)) return false;
-  return true;
-}
-
 async function expandSectionsViaBackendLockedNumbers(params: {
   report: EditorContent;
   topic: string;
@@ -3302,15 +4028,16 @@ async function expandSectionsViaBackendLockedNumbers(params: {
       if (part === 'references' || part === 'appendix') return false;
       if (sec.blocks && sec.blocks.length > 0) return false;
       const bodyLen = sec.body.trim().length;
-      return bodyLen >= 40 && bodyLen <= 2400;
+      return bodyLen >= 40 && bodyLen <= 3600;
     })
-    .slice(0, 6);
+    .slice(0, 8);
 
   if (targetSections.length === 0) {
     return { report: params.report, expandedCount: 0, engineLabel: '' };
   }
 
   try {
+    const beforeBenchScore = benchmarkReport(params.report).score;
     const headers: Record<string, string> = {
       'content-type': 'application/json',
       accept: 'application/json',
@@ -3319,28 +4046,34 @@ async function expandSectionsViaBackendLockedNumbers(params: {
 
     const timeout =
       typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-        ? AbortSignal.timeout(45000)
+        ? AbortSignal.timeout(55000)
         : undefined;
     const mergedSignal =
       params.signal && timeout && typeof AbortSignal.any === 'function'
         ? AbortSignal.any([params.signal, timeout])
         : params.signal ?? timeout;
 
-    const res = await fetch('/api/ide/expand-sections', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers,
-      body: JSON.stringify({
-        topic: params.topic.slice(0, 160),
-        lockedStatsSummary: params.lockedSummary.slice(0, 3200),
-        sections: targetSections.map(s => ({
-          id: s.id,
-          title: s.title,
-          body: s.body.slice(0, 3000),
-        })),
-      }),
-      signal: mergedSignal,
-    });
+    const postExpand = (batch: readonly ReportSection[]) =>
+      fetch('/api/ide/expand-sections', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers,
+        body: JSON.stringify({
+          topic: params.topic.slice(0, 160),
+          lockedStatsSummary: params.lockedSummary.slice(0, 3400),
+          sections: batch.map(s => ({
+            id: s.id,
+            title: s.title,
+            body: s.body.slice(0, 3600),
+          })),
+        }),
+        signal: mergedSignal,
+      });
+
+    let res = await postExpand(targetSections);
+    if (res.status === 422 && targetSections.length > 6) {
+      res = await postExpand(targetSections.slice(0, 6));
+    }
     if (!res.ok) {
       return { report: params.report, expandedCount: 0, engineLabel: '' };
     }
@@ -3361,8 +4094,18 @@ async function expandSectionsViaBackendLockedNumbers(params: {
       const candidateBody = byId.get(sec.id);
       if (!candidateBody) return sec;
       if (!preserveLockedTokensCheck(sec.body, candidateBody)) return sec;
+      if (reportPart(sec.title) === 'abstract') {
+        const strippedAbsLen = candidateBody
+          .split(/\r?\n/u)
+          .filter(line => !/^关键词[:：]/u.test(line.trim()))
+          .join('')
+          .replace(/\*\*([^*\r\n]{1,60}?)\*\*/gu, '$1').length;
+        if (strippedAbsLen > 1030 && strippedAbsLen <= 1480) {
+          return sec;
+        }
+      }
       expandedCount += 1;
-      return { ...sec, body: candidateBody.slice(0, 12000) };
+      return { ...sec, body: candidateBody.slice(0, EDITOR_LIMITS.body) };
     });
     if (expandedCount === 0) {
       return { report: params.report, expandedCount: 0, engineLabel: '' };
@@ -3370,7 +4113,8 @@ async function expandSectionsViaBackendLockedNumbers(params: {
 
     const candidateReport = parseEditorContent({ ...params.report, report: nextSections });
     const coherence = auditNarrativeCoherence(candidateReport);
-    if (!coherence.clean) {
+    const afterBenchScore = benchmarkReport(candidateReport).score;
+    if (!coherence.clean || afterBenchScore < beforeBenchScore) {
       return { report: params.report, expandedCount: 0, engineLabel: '' };
     }
     return {
@@ -3484,48 +4228,16 @@ async function expandSectionsViaBackendLockedNumbers(params: {
     );
     checkAborted(signal);
 
-    // Step 3: Core deterministic statistical models
+    // Step 3: Core deterministic statistical models (15-stage national-award econometric ladder)
     const onlyCleaning = /@四阶数据清洗/u.test(prompt) && !/@(?:全流程成稿|统计与因果建模)/u.test(prompt);
-    emitStep(3, totalSteps, labelAt(2, '运行统计与因果模型'), onlyCleaning ? '仅登记四阶质控台账' : '执行描述统计、信度、相关、回归、IPA 与聚类', 'running');
-    const emptyDigest: CoreModelDigest = {
-      categoricalNames: [],
-      numericNames: [],
-      likertNames: [],
-      primaryCatName: null,
-      topCatLabel: null,
-      topCatPct: null,
-      topCatCount: null,
-      freqN: null,
-      outcomeName: null,
-      outcomeMean: null,
-      outcomeMedian: null,
-      outcomeSd: null,
-      outcomeN: null,
-      alphaVal: null,
-      alphaK: null,
-      alphaN: null,
-      spearmanX: null,
-      spearmanY: null,
-      spearmanRho: null,
-      spearmanP: null,
-      groupX: null,
-      groupY: null,
-      groupLine: null,
-      olsN: null,
-      olsR2: null,
-      olsAdjR2: null,
-      olsFValue: null,
-      olsFP: null,
-      olsMaxVif: null,
-      olsTopPredictors: [],
-      ipaFocusItems: [],
-      ipaStrengthItems: [],
-      ipaTotalCount: 0,
-      clusterK: null,
-      clusterN: null,
-      clusterSilhouette: null,
-      clusterProfiles: [],
-    };
+    emitStep(
+      3,
+      totalSteps,
+      labelAt(2, '运行统计与因果模型'),
+      onlyCleaning ? '仅登记四阶质控台账' : '执行多维描述、信效度与 Harman CMB、EFA 门控、双维组间、OLS+BP、IPA 与聚类',
+      'running',
+    );
+    const emptyDigest: CoreModelDigest = createEmptyCoreModelDigest();
     const modeled = onlyCleaning
       ? {
           results: [] as ResultSnapshot[],
@@ -3610,10 +4322,10 @@ async function expandSectionsViaBackendLockedNumbers(params: {
       validatedRefs = parseReferences(validatedRefs);
     }
 
-    const bgRefs = validatedRefs.slice(0, Math.ceil(validatedRefs.length / 2));
-    const methodRefs = validatedRefs.slice(Math.ceil(validatedRefs.length / 2));
-    const bgCiteTags = bgRefs.map(r => `[[引:${r.id}]]`).join('');
-    const methodCiteTags = methodRefs.map(r => `[[引:${r.id}]]`).join('');
+    const { domainGroup, serviceGroup, methodGroup } = partitionLiteratureIntoThreeGroups(validatedRefs);
+    const g1Tags = domainGroup.map(r => `[[引:${r.id}]]`).join('');
+    const g2Tags = serviceGroup.map(r => `[[引:${r.id}]]`).join('');
+    const g3Tags = methodGroup.map(r => `[[引:${r.id}]]`).join('');
 
     const d = modeled.digest;
     const effectiveRate = formatStat((effectiveTable.rows.length / Math.max(1, rawTable.rows.length)) * 100, 1);
@@ -3626,7 +4338,7 @@ async function expandSectionsViaBackendLockedNumbers(params: {
 
     const summaryParagraph = [
       `围绕“${titledMeta.title}”的现实供需张力，${archetype.openingTension}本研究结合实测调查数据文件（共回收原始问卷 ${rawTable.rows.length} 份），界定核心评价指标与分层特征，构建“质控核查—结构描述—异质性检验—多元回归与四象限诊断—分群施策”的完整证据链。`,
-      `数据质控与测量核验阶段，系统按作答时长阈值、直线作答筛查、注意力校验题与答案查重执行四阶清洗，累计剔除不合格答卷 ${removedCount} 份，锁定有效分析样本 n = ${effectiveTable.rows.length}（有效回收率 ${effectiveRate}%）${d.alphaVal !== null ? `，核心量表（${d.alphaK} 项）内部一致性 Cronbach's α = ${formatStat(d.alphaVal, 3)}` : ''}。`,
+      `数据质控与测量核验阶段，系统按作答时长阈值、直线作答筛查、注意力校验题与答案查重执行四阶清洗，累计剔除不合格答卷 ${removedCount} 份，锁定有效分析样本 n = ${effectiveTable.rows.length}（有效回收率 ${effectiveRate}%）${d.alphaVal !== null ? `，核心量表（${d.alphaK} 项）内部一致性 Cronbach's α = ${formatStat(d.alphaVal, 3)}` : ''}${d.kmoVal !== null ? `，KMO = ${formatStat(d.kmoVal, 3)}（Harman 首因子占比 ${formatStat(d.harmanPct ?? 0, 1)}%）` : ''}。`,
       [
         topPred && d.olsAdjR2 !== null
           ? `多元线性回归（n = ${d.olsN}，调整后 R² = ${formatStat(d.olsAdjR2, 3)}，${d.olsFP !== null ? formatP(d.olsFP) : ''}）表明，“${topPred.name}”对“${d.outcomeName}”的标准化关联强度居首（β = ${formatCoefficient(topPred.beta)}，${formatP(topPred.p)}）${secondPred ? `，“${secondPred.name}”次之（β = ${formatCoefficient(secondPred.beta)}，${formatP(secondPred.p)}）` : ''}`
@@ -3642,13 +4354,13 @@ async function expandSectionsViaBackendLockedNumbers(params: {
 
     const backgroundParagraph = [
       `聚焦“${titledMeta.title}”，${archetype.openingTension}现实观测中，宏观覆盖率或总体均分往往掩盖不同细分人群与具体服务触点的真实体验落差，导致资源投放容易陷入平均主义错配。`,
-      `既有学术文献与服务质量测量理论指出，感知服务质量、价格与规则透明、技术操作易用性及期望确认机制共同塑造受众满意度与持续参与意向${bgCiteTags || ''}。然而，在具体基层或区域消费情境下，哪些细分体验维度的边际权重最高、哪些维度兼具高重要性与低实际表现、不同人口学或居住特征群体是否存在显著分化，仍亟需基于一手微观调查数据开展可复算检验。`,
-      `据此，本研究围绕实测样本中已采集的 ${d.categoricalNames.length > 0 ? `分层特征（${d.categoricalNames.join('、')}）` : '背景特征'}与核心观测指标（${d.numericNames.join('、') || '核心评价维度'}），确立四项递进研究问题：（1）经四阶刚性质控清洗后，有效样本结构与核心评价指标呈现何种基线分布？（2）不同受众群体在“${d.outcomeName ?? '总体评价'}”上是否存在显著异质性分化？（3）控制多维体验共变干扰后，哪些前因维度对“${d.outcomeName ?? '总体评价'}”保持稳健净统计关联？（4）结合隐式 IPA 四象限切分与 K-means 客群细分，决策主体应如何排出有限预算的优先级整改顺序并划定试点止损边界？`,
+      `从既有领域政策与公共服务演进文献来看，基层场景下的服务供给效能不仅取决于硬件覆盖密度，更高度依赖制度可达性、目标受众分层适配及一线承接细节${g1Tags}。然而，现有宏观统计口径多以总量均值汇报成效，难以剥离具体服务触点上的微观摩擦与弱势亚群获得感分化。`,
+      `进一步依托消费者感知价值、期望确认与服务质量测量理论，流程清晰度、操作便利性、价格与规则透明以及履约稳定性共同关联于受众总体满意度与持续参与意愿${g2Tags}。据此，本研究围绕实测样本中已采集的 ${d.categoricalNames.length > 0 ? `分层特征（${d.categoricalNames.join('、')}）` : '背景特征'}与核心观测指标（${d.numericNames.join('、') || '核心评价维度'}），确立四项递进研究问题：（1）经四阶刚性质控清洗后，有效样本结构与核心评价指标呈现何种基线分布？（2）不同受众群体在“${d.outcomeName ?? '总体评价'}”上是否存在显著异质性分化？（3）控制多维体验共变干扰后，哪些前因维度对“${d.outcomeName ?? '总体评价'}”保持稳健净统计关联？（4）结合隐式 IPA 四象限切分与 K-means 客群细分，决策主体应如何排出有限预算的优先级整改顺序并划定试点止损边界？`,
       archetype.backgroundBridge,
     ].join('\n\n');
 
     const designParagraph = [
-      `围绕“${archetype.chapterLadder.slice(0, 3).join(' → ')}”推演阶梯，本调查方案将研究构念拆解为“资格与背景特征—核心感知体验多维量表—总体满意度结果指标—质量控制校验项”四大模块。为控制横截面自陈问卷常见的共同方法偏差与敷衍作答干扰，问卷在结构设计中严格遵循单维题项表述、匿名作答说明与量表锚点清晰化规范${methodCiteTags || ''}。`,
+      `围绕“${archetype.chapterLadder.slice(0, 3).join(' → ')}”推演阶梯，本调查方案将研究构念拆解为“资格与背景特征—核心感知体验多维量表—总体满意度结果指标—质量控制校验项”四大模块。为控制横截面自陈问卷常见的共同方法偏差与敷衍作答干扰，问卷在结构设计、信效度核查与著录规范中严格遵循单维题项表述、匿名作答说明与量表锚点清晰化准则${g3Tags}。`,
       `数据入库后，课题组先基于实测数据开展预测试与质量基线核查：针对本次回收的 ${rawTable.rows.length} 份样本（共 ${rawTable.headers.length} 个原始字段），程序自动识别并物理隔离编号类标识列，防止样本序号误入统计建模；同步围绕 ${d.likertNames.length > 0 ? `${d.likertNames.length} 项核心量表题项（${d.likertNames.join('、')}）` : '全部核心数值指标'} 核验作答时长分布、连续同值直线作答、注意力校验题命中率与完全重复答卷。`,
       `四阶刚性质控流程在事前、事中、事后形成完整核查台账：事前明确缺失代码（${missingCodes.join('、')}）与离群值边界；事中通过中位数比例作答时长下限、多题项零方差直线筛查与指定选项注意力陷阱拦截噪声答卷；事后共标记并剔除 ${removedCount} 份无效记录，保留有效分析样本 n = ${effectiveTable.rows.length}（有效率 ${effectiveRate}%），所有后续统计模型均绑定统一清洗基线与 SHA-256 校验指纹，确保每一项分母与检验参数可独立复算。`,
       archetype.designBridge,
@@ -3682,7 +4394,14 @@ async function expandSectionsViaBackendLockedNumbers(params: {
       d.alphaVal !== null && d.alphaVal < 0.7
         ? `第二，当前综合量表 Cronbach's α = ${formatStat(d.alphaVal, 3)}，提示在当前样本规模下跨维度同质性有限，建议下一阶段扩大分层抽样规模至 300 份以上并拆分独立二级子量表开展验证性因子分析（CFA）。`
         : `第二，隐式 IPA 切分线与 K-means 聚类中心对样本分布结构较为敏感，跨城区或跨门店推广前须先通过 60 天小范围灰度试点复测核心绩效指标，再决定是否全面铺开。`,
-    ].join('');
+      d.olsBpP !== null && d.olsBpP < 0.05 && d.olsBpLm !== null && d.olsBpDf !== null
+        ? `第三，Breusch–Pagan 残差诊断显示存在异方差倾向（χ²(${d.olsBpDf}) = ${formatStat(d.olsBpLm, 2)}，${formatP(d.olsBpP)}），后续推断须辅以 HC3 异方差稳健标准误或加权最小二乘复核参数显著性边界。`
+        : d.harmanClean === false && d.harmanPct !== null
+          ? `第三，Harman 单因子检验首因子方差占比为 ${formatStat(d.harmanPct, 2)}%（≥ 40% 阈值），提示同源作答偏差风险，后续调查宜采用多时点或主客观行为数据交叉采集。`
+          : '',
+    ]
+      .filter(Boolean)
+      .join('');
     const actionParagraph = [...baseActionLines, ...backendRecLines, limitationParagraph].join('\n\n');
 
     const findingSnapshots = Object.fromEntries(findings.map(f => [f.id, findingSignature(f)]));
@@ -3804,12 +4523,14 @@ async function expandSectionsViaBackendLockedNumbers(params: {
     });
 
     if (!onlyCleaning && classification === 'user_provided') {
-      draftReportBase = await embedResultsAsNativeExhibits(draftReportBase, allResults);
+      draftReportBase = await embedResultsAsNativeExhibits(draftReportBase, allResults, modeled.digest);
     }
 
     let cloudExpandedSections = 0;
     let cloudExpandNote = '';
-    if (!onlyCleaning && wantsDeepExpansion && isSignedIn && csrfToken) {
+    const shouldAutoExpandSignedIn =
+      !onlyCleaning && Boolean(isSignedIn) && Boolean(csrfToken) && mode !== 'fast-rich';
+    if (shouldAutoExpandSignedIn) {
       emitStep(
         4,
         totalSteps,

@@ -1978,7 +1978,7 @@ _ZH_ACADEMIC_CONCEPT_MAP: tuple[tuple[tuple[str, ...], str, tuple[str, ...]], ..
         ("elderly", "aging", "ageing", "older", "senior", "meal", "dining", "nutrition", "care", "long-term", "养老", "老年", "银发", "助餐", "独居"),
     ),
     (
-        ("补贴", "民生", "公共服务", "基层治理", "社区服务", "普惠", "可及性", "获得感", "老旧小区", "保租房"),
+        ("补贴", "民生", "公共服务", "基层治理", "社区服务", "普惠", "可及性", "获得感", "老旧小区"),
         "public service accessibility subsidy community",
         ("public service", "subsidy", "accessibility", "welfare", "community", "governance", "policy", "affordable", "公共服务", "补贴", "社区", "治理"),
     ),
@@ -2016,6 +2016,31 @@ _ZH_ACADEMIC_CONCEPT_MAP: tuple[tuple[tuple[str, ...], str, tuple[str, ...]], ..
         ("结构方程", "潜变量", "收敛效度", "验证性因子", "信度", "效度", "量表", "李克特", "问卷", "抽样", "四象限", "卡诺", "聚类", "轮廓系数", "回归", "共同方法偏差", "技术采纳"),
         "structural equation measurement validity technology acceptance survey",
         ("structural equation", "measurement", "validity", "reliability", "cronbach", "alpha", "scale", "survey", "questionnaire", "factor", "acceptance", "technology", "importance-performance", "kano", "cluster", "silhouette", "common method", "sampling", "信度", "效度", "量表", "问卷", "结构方程"),
+    ),
+    (
+        ("保租房", "保障性租赁住房", "租购", "住房", "租房", "公租房", "安居", "长租公寓", "居住满意度", "青年驿站", "购房"),
+        "affordable rental housing urban residential satisfaction",
+        ("housing", "rental", "affordable", "residential", "tenant", "urban housing", "homeownership", "living", "accommodation", "neighborhood", "住房", "租房", "保租房", "安居", "租购"),
+    ),
+    (
+        ("金融消费", "反诈", "防诈骗", "电信诈骗", "数字普惠金融", "普惠金融", "数字金融", "金融素养", "消费信贷", "移动支付", "个人养老金", "保险", "理财"),
+        "digital financial inclusion consumer fraud financial literacy",
+        ("financial", "finance", "inclusion", "fintech", "fraud", "scam", "credit", "payment", "banking", "insurance", "literacy", "pension", "金融", "反诈", "诈骗", "普惠金融", "信贷", "理财"),
+    ),
+    (
+        ("体育", "健身", "户外", "夜间文体", "露营", "骑行", "马拉松", "路跑", "运动消费", "体旅", "健身房", "体育场馆"),
+        "sports fitness outdoor recreation physical activity participation",
+        ("sport", "sports", "fitness", "outdoor", "recreation", "exercise", "physical activity", "running", "cycling", "camping", "gym", "athletic", "体育", "健身", "户外", "运动", "露营", "骑行"),
+    ),
+    (
+        ("宠物经济", "宠物", "伴侣动物", "养宠", "宠物医疗", "宠物食品", "猫经济", "犬只", "它经济", "携宠"),
+        "pet economy companion animal ownership consumer behavior",
+        ("pet", "pets", "companion animal", "animal", "dog", "cat", "veterinary", "pet food", "pet ownership", "human-animal", "宠物", "伴侣动物", "养宠", "它经济"),
+    ),
+    (
+        ("职业教育", "职教", "青年就业", "灵活就业", "产教融合", "技能培训", "零工经济", "毕业生就业", "求职", "就业质量", "新职业"),
+        "vocational education youth employment flexible work gig economy",
+        ("vocational", "employment", "employability", "career", "flexible work", "gig economy", "labor market", "labour market", "youth unemployment", "skill training", "job satisfaction", "职业教育", "职教", "就业", "灵活就业", "技能", "求职"),
     ),
 )
 
@@ -2096,11 +2121,21 @@ def _score_openalex_relevance(
 
     cite_bonus = min(3.5, math.log10(max(0, cited_by) + 1))
     doi_bonus = 4.0 if entry.get("doi") else -2.0
+    # Gentle recency bonus for contemporary literature without displacing 10k+-citation classics
+    recency_bonus = 0.0
+    if cited_by < 10_000:
+        raw_year = str(entry.get("year") or "").strip()
+        if raw_year.isdigit():
+            pub_year = int(raw_year)
+            if pub_year >= 2021:
+                recency_bonus = 1.2
+            elif 2018 <= pub_year <= 2020:
+                recency_bonus = 0.6
     # Avoid cross-demographic mismatches (e.g. childcare subsidies appearing in elderly care queries)
     mismatch_penalty = 0.0
     if "elderly" in relevance_tokens and any(bad in title_lower for bad in ("child care", "childcare", "childhood", "pediatric")):
         mismatch_penalty = 12.0
-    return max(0.0, topic_hits + cite_bonus + doi_bonus - mismatch_penalty)
+    return max(0.0, topic_hits + cite_bonus + doi_bonus + recency_bonus - mismatch_penalty)
 
 
 def _fetch_openalex_verified_works(clean_query: str, eff_limit: int) -> tuple[list[dict[str, Any]], bool]:
@@ -2303,25 +2338,139 @@ def search_verified_ide_literature(
 
 _INLINE_TOKEN_RE = re.compile(r"\[\[(?:引|表|图):[^\]\n]{1,80}\]\]")
 _EXPAND_CLICHE_RE = re.compile(r"(?:综上所述|总而言之|由此可见|赋能|抓手|组合拳|多措并举|全方位)")
-_EXPAND_ZERO_P_RE = re.compile(r"p\s*=\s*0\.000\b", re.IGNORECASE)
+_EXPAND_ZERO_P_RE = re.compile(r"(?<![A-Za-z0-9_])p\s*[=＝]\s*0?\.000\b", re.IGNORECASE)
 _EXPAND_MARKDOWN_HEADING_RE = re.compile(r"^\s*#{1,6}\s+", re.MULTILINE)
 _EXPAND_CAUSAL_OVERREACH_RE = re.compile(r"(?:导致了|决定了|彻底消除了|直接证明了?因果)")
 _EXPAND_FENCE_RE = re.compile(r"```[a-zA-Z0-9_-]*\s*|\s*```")
+_PROSE_CTRL_RE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\ud800-\udfff]+")
+
+_SAMPLE_SIZE_ANCHOR_RE = re.compile(r"(?<![A-Za-z0-9_])[nN]\s*[=＝]\s*(\d{1,7})(?![0-9.])")
+_PERCENT_ANCHOR_RE = re.compile(r"(?<![0-9.])(\d{1,3}(?:\.\d{1,3})?)\s*%")
+_P_VALUE_ANCHOR_RE = re.compile(r"(?<![A-Za-z0-9_])[pP]\s*([<≤>≥=＝])\s*(0?\.\d{1,4})(?![0-9.])")
+_TABLE_FIG_REF_RE = re.compile(r"(?:表|图|第)\s*\d+(?:\.\d+)+(?:\s*节)?")
+_DECIMAL_ANCHOR_RE = re.compile(r"(?<![0-9A-Za-z_.])(-?(?:0?\.\d{2,4}|[1-9]\d*\.\d{2,4}|0\.\d))(?![0-9.%])")
+_STANDALONE_INT_RE = re.compile(r"(?<![0-9.])(\d{1,7})(?![0-9.%年])")
+
+_LOW_ALPHA_RE = re.compile(
+    r"(?:(?:Cronbach(?:'s|’s)?\s*)?(?:α|alpha)\s*(?:系数)?\s*(?:[=＝≈:：]|为)\s*0?\.[0-6]\d*)",
+    re.IGNORECASE,
+)
+_ALPHA_SPIN_RE = re.compile(r"(?:信度良好|内部一致性良好|达到理想信度)")
+_ALPHA_SPIN_NEGATION_RE = re.compile(r"[未不非难无尚]")
 
 
-def _validate_expanded_section_prose(original_body: str, candidate_body: str) -> str | None:
-    """Validate LLM-expanded section text preserves every inline token and zero prohibited prose."""
+def _clean_multiline_outbound(raw: str) -> str:
+    """Sanitize multi-paragraph academic prose while preserving intentional paragraph breaks."""
+    val = str(raw or "").replace("\r\n", "\n").replace("\r", "\n")
+    val = _PROSE_CTRL_RE.sub(" ", val)
+    val = val.translate(_FORBIDDEN_BRACKET_MAP)
+    val = _SAFE_HOST_PATH_RE.sub("（本地受保护路径已隐去）", val)
+    for pat, repl in _JARGON_CLEAN_RULES:
+        val = pat.sub(repl, val)
+    val = re.sub(r"[ \t]{2,}", " ", val)
+    val = re.sub(r"\n{3,}", "\n\n", val)
+    return val.strip()
+
+
+def _normalize_decimal_str(raw: str) -> str:
+    txt = raw.strip().replace("\u2212", "-")
+    neg = txt.startswith("-")
+    unsigned = txt[1:] if neg else txt
+    if unsigned.startswith("."):
+        unsigned = "0" + unsigned
+    return ("-" + unsigned) if neg else unsigned
+
+
+def _extract_locked_stat_anchors(original_body: str) -> set[str]:
+    """Extract canonical quantitative anchors (n=N, percentages, decimal metrics, p-values) from prose."""
+    raw = str(original_body or "").replace("\u2212", "-")
+    work = _INLINE_TOKEN_RE.sub(" ", raw)
+    work = _TABLE_FIG_REF_RE.sub(" ", work)
+
+    anchors: set[str] = set()
+
+    for m in _SAMPLE_SIZE_ANCHOR_RE.finditer(work):
+        anchors.add(f"n={m.group(1)}")
+
+    def _capture_p(match: re.Match[str]) -> str:
+        op = "=" if match.group(1) == "＝" else match.group(1)
+        val = match.group(2)
+        if val.startswith("0."):
+            val = val[1:]
+        anchors.add(f"p{op}{val}")
+        return " "
+
+    work = _P_VALUE_ANCHOR_RE.sub(_capture_p, work)
+
+    def _capture_pct(match: re.Match[str]) -> str:
+        anchors.add(f"{match.group(1)}%")
+        return " "
+
+    work = _PERCENT_ANCHOR_RE.sub(_capture_pct, work)
+
+    for m in _DECIMAL_ANCHOR_RE.finditer(work):
+        anchors.add(_normalize_decimal_str(m.group(1)))
+
+    return anchors
+
+
+def _extract_allowed_sample_integers(source_text: str) -> set[str]:
+    raw = str(source_text or "").replace("\u2212", "-")
+    work = _INLINE_TOKEN_RE.sub(" ", raw)
+    work = _TABLE_FIG_REF_RE.sub(" ", work)
+    allowed: set[str] = set()
+    for m in _SAMPLE_SIZE_ANCHOR_RE.finditer(work):
+        allowed.add(m.group(1))
+    for m in _STANDALONE_INT_RE.finditer(work):
+        allowed.add(m.group(1))
+    return allowed
+
+
+def _parse_p_anchor(anchor: str) -> tuple[str, float] | None:
+    if not anchor.startswith("p") or len(anchor) < 3:
+        return None
+    op = anchor[1]
+    val_str = anchor[2:]
+    try:
+        return op, float("0" + val_str if val_str.startswith(".") else val_str)
+    except ValueError:
+        return None
+
+
+def _has_unnegated_alpha_spin(candidate_text: str) -> bool:
+    for m in _ALPHA_SPIN_RE.finditer(candidate_text):
+        prefix = candidate_text[max(0, m.start() - 4) : m.start()]
+        if not _ALPHA_SPIN_NEGATION_RE.search(prefix):
+            return True
+    return False
+
+
+def _validate_expanded_section_prose(
+    original_body: str,
+    candidate_body: str,
+    locked_stats_summary: str = "",
+    *,
+    min_len_floor: int = 60,
+    min_len_ratio: float = 0.8,
+) -> str | None:
+    """Validate LLM-expanded prose preserves every inline token, numeric anchor, and academic guard."""
     cleaned = _EXPAND_FENCE_RE.sub("", str(candidate_body or "")).strip()
     cleaned = _EXPAND_MARKDOWN_HEADING_RE.sub("", cleaned)
-    cleaned = _CONTROL_AND_SURROGATE_RE.sub(" ", cleaned)
-    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
-    if len(cleaned) < max(60, int(len(original_body.strip()) * 0.8)):
+    cleaned = _clean_multiline_outbound(cleaned)
+
+    orig_trimmed = str(original_body or "").strip()
+    if len(cleaned) < max(min_len_floor, int(len(orig_trimmed) * min_len_ratio)):
         return None
-    if len(cleaned) > min(10_000, max(3_500, int(len(original_body.strip()) * 4.5))):
+    if len(cleaned) > min(10_000, max(3_500, int(len(orig_trimmed) * 4.5))):
         return None
 
-    for tok in _INLINE_TOKEN_RE.findall(original_body):
+    orig_tokens = _INLINE_TOKEN_RE.findall(orig_trimmed)
+    orig_token_set = set(orig_tokens)
+    for tok in orig_tokens:
         if tok not in cleaned:
+            return None
+    for cand_tok in _INLINE_TOKEN_RE.findall(cleaned):
+        if cand_tok not in orig_token_set:
             return None
 
     if _EXPAND_ZERO_P_RE.search(cleaned):
@@ -2329,6 +2478,65 @@ def _validate_expanded_section_prose(original_body: str, candidate_body: str) ->
     if _EXPAND_CLICHE_RE.search(cleaned):
         return None
     if _EXPAND_CAUSAL_OVERREACH_RE.search(cleaned):
+        return None
+
+    # Numeric Fingerprint Lock
+    orig_anchors = _extract_locked_stat_anchors(orig_trimmed)
+    cand_anchors = _extract_locked_stat_anchors(cleaned)
+    stats_text = str(locked_stats_summary or "").strip()
+    allowed_n_nums = _extract_allowed_sample_integers(f"{orig_trimmed}\n{stats_text}")
+
+    orig_n = {a[2:] for a in orig_anchors if a.startswith("n=")}
+    cand_n = {a[2:] for a in cand_anchors if a.startswith("n=")}
+    for m_val in cand_n:
+        if m_val not in allowed_n_nums:
+            return None
+    for n_val in orig_n:
+        if n_val not in cand_n and not re.search(rf"(?<![0-9.]){re.escape(n_val)}(?![0-9.])", cleaned):
+            return None
+
+    cand_pct_vals: list[float] = []
+    for a in cand_anchors:
+        if a.endswith("%"):
+            try:
+                cand_pct_vals.append(float(a[:-1]))
+            except ValueError:
+                pass
+    for a in orig_anchors:
+        if a.endswith("%"):
+            try:
+                target_pct = float(a[:-1])
+            except ValueError:
+                continue
+            if not any(abs(cv - target_pct) < 1e-6 for cv in cand_pct_vals):
+                return None
+
+    cand_p_vals = [parsed for a in cand_anchors if (parsed := _parse_p_anchor(a)) is not None]
+    for a in orig_anchors:
+        orig_p = _parse_p_anchor(a)
+        if orig_p is not None:
+            if not any(op == orig_p[0] and abs(val - orig_p[1]) < 1e-6 for op, val in cand_p_vals):
+                return None
+
+    cand_dec_vals: list[float] = []
+    for a in cand_anchors:
+        if not a.startswith("n=") and not a.endswith("%") and _parse_p_anchor(a) is None:
+            try:
+                cand_dec_vals.append(float(a))
+            except ValueError:
+                pass
+    for a in orig_anchors:
+        if not a.startswith("n=") and not a.endswith("%") and _parse_p_anchor(a) is None:
+            try:
+                target_dec = float(a)
+            except ValueError:
+                continue
+            if not any(abs(cv - target_dec) < 1e-6 for cv in cand_dec_vals):
+                return None
+
+    # Anti-spin guard for Cronbach alpha < 0.70
+    alpha_context = f"{orig_trimmed}\n{stats_text}"
+    if _LOW_ALPHA_RE.search(alpha_context) and _has_unnegated_alpha_spin(cleaned):
         return None
 
     return cleaned
@@ -2347,18 +2555,24 @@ def _build_locked_section_expansion_prompt(
         if tokens
         else "不要捏造新的引文或图表编号标记。"
     )
+    anchors = sorted(_extract_locked_stat_anchors(section_body))
+    anchor_rule = (
+        f"必须完整保留以下全部锁定定量锚点，严禁遗漏或篡改：{'、'.join(anchors)}。"
+        if anchors
+        else "不得凭空捏造任何未在锁定统计口径中出现的样本量或统计数值。"
+    )
     return (
         "你是正大杯全国大学生市场调查与分析大赛国一评审级学术写作主笔。"
         "请把下面这个已通过统计计算锁定的章节草稿，扩写并重铸为自然流畅、论证纵深更强、句长富有节奏变化（长短句交错）的正式中文学术段落（约 450–850 字，分 2–4 个自然段）。\n"
         "严格硬性约束：\n"
-        "1. 绝对禁止篡改、删减或虚构任何样本量、百分比、均值、标准差、相关系数、回归系数、R²、VIF 或 p 值；必须与【锁定统计口径】和【原章节草稿】100% 一致。\n"
+        f"1. 绝对禁止篡改、删减或虚构任何样本量、百分比、均值、标准差、相关系数、回归系数、R²、VIF 或 p 值；必须与锁定统计口径和原章节草稿 100% 一致。{anchor_rule}\n"
         f"2. {token_rule}\n"
-        "3. 严禁出现“综上所述、总而言之、由此可见、赋能、抓手、组合拳、多措并举、全方位”等公文或 AI 套话；严禁写 p=0.000（须写作 p < .001）；严禁把横截面统计关联写成“导致了/决定了/证明了因果”；若 Cronbach α < 0.70，严禁粉饰为“信度良好”或“可接受”，须如实界定为“探索性偏低区间”。\n"
-        "4. 直接输出纯学术正文段落，不要输出标题、Markdown 井号、项目符号列表或任何解释性前缀。\n\n"
-        f"【研究主题】{topic}\n"
-        f"【章节标题】{section_title}\n"
-        f"【锁定统计口径】\n{locked_stats_summary or '以原草稿数值为准'}\n\n"
-        f"【原章节草稿】\n{section_body}\n"
+        "3. 严禁出现“综上所述、总而言之、由此可见、赋能、抓手、组合拳、多措并举、全方位”等公文或 AI 套话；严禁写 p=0.000（须写作 p < .001）；严禁把横截面统计关联写成“导致了/决定了/彻底消除了/直接证明了因果”；若 Cronbach α < 0.70，严禁粉饰为“信度良好”“内部一致性良好”或“达到理想信度”，须如实界定为“探索性偏低区间”。\n"
+        "4. 直接输出纯学术正文段落，不要输出标题、Markdown 井号、项目符号列表、方头括号或任何解释性前缀。\n\n"
+        f"研究主题：{topic}\n"
+        f"章节标题：{section_title}\n"
+        f"锁定统计口径：\n{locked_stats_summary or '以原草稿数值为准'}\n\n"
+        f"原章节草稿：\n{section_body}\n"
     )
 
 
@@ -2376,8 +2590,8 @@ async def expand_ide_report_sections(
     clean_topic = _clean_outbound(topic.strip())
     clean_stats = _clean_outbound(str(locked_stats_summary or "").strip()[:3600])
 
-    if not isinstance(sections, list) or not (1 <= len(sections) <= 6):
-        raise ApiError(422, "invalid_input", "单次深扩请提供 1 至 6 个目标章节。")
+    if not isinstance(sections, list) or not (1 <= len(sections) <= 8):
+        raise ApiError(422, "invalid_input", "单次深扩请提供 1 至 8 个目标章节。")
 
     validated_sections: list[tuple[str, str, str]] = []
     for item in sections:
@@ -2390,7 +2604,7 @@ async def expand_ide_report_sections(
             raise ApiError(422, "invalid_input", "待扩写章节编号、标题或正文长度超出合法范围。")
         validated_sections.append((sid, _clean_outbound(stitle), sbody))
 
-    if settings is None or generator is None:
+    if settings is None or generator is None or not callable(getattr(generator, "complete", None)):
         return {
             "engine": "deterministic-preserved",
             "expandedCount": 0,
@@ -2414,7 +2628,7 @@ async def expand_ide_report_sections(
         "model": model,
         "maxOutputTokens": 1800,
     }
-    sem = asyncio.Semaphore(3)
+    sem = asyncio.Semaphore(4)
 
     async def _expand_one(sid: str, stitle: str, sbody: str) -> dict[str, str] | None:
         prompt_text = _build_locked_section_expansion_prompt(
@@ -2428,7 +2642,11 @@ async def expand_ide_report_sections(
                 raw_out = await generator.complete(config, api_key, prompt_text, 65_536, timeout=35)
             except Exception:
                 return None
-        checked = _validate_expanded_section_prose(sbody, str(raw_out or ""))
+        checked = _validate_expanded_section_prose(
+            sbody,
+            str(raw_out or ""),
+            locked_stats_summary=clean_stats,
+        )
         if checked is None:
             return None
         return {"id": sid, "body": checked}
@@ -2442,4 +2660,242 @@ async def expand_ide_report_sections(
         "summary": _clean_outbound(
             f"已完成 {len(expanded_items)}/{len(validated_sections)} 个章节的锁数字学术深扩（全部引证角标与统计口径核验一致）。"
         ),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Module 7: A4 Selection LLM Rewrite / De-AI / Jury QA Action
+# ---------------------------------------------------------------------------
+
+_VALID_SELECTION_ACTIONS = frozenset({"rewrite", "deai", "qa"})
+
+
+def _build_selection_action_prompt(
+    *,
+    action: str,
+    topic: str,
+    section_title: str,
+    selected_text: str,
+    user_instruction: str,
+    locked_stats_summary: str,
+) -> str:
+    tokens = _INLINE_TOKEN_RE.findall(selected_text)
+    anchors = sorted(_extract_locked_stat_anchors(selected_text))
+    token_rule = (
+        f"必须原样保留选中片段中的全部引证与图表标记（一字不改）：{' '.join(tokens)}。"
+        if tokens
+        else "不要捏造新的引文或图表编号标记。"
+    )
+    anchor_rule = (
+        f"必须 100% 保留以下定量锚点，严禁遗漏或窜改：{'、'.join(anchors)}。"
+        if anchors
+        else "不得凭空捏造未出现在选中片段或锁定统计口径中的样本量与指标。"
+    )
+    topic_line = f"研究主题：{topic}\n" if topic else ""
+    instr_line = f"用户修改要求：{user_instruction}\n" if user_instruction else ""
+
+    if action == "qa":
+        return (
+            "你是正大杯全国大学生市场调查与分析大赛国赛总决赛评审委员会资深计量专家评委。"
+            "请针对下方选中的报告片段，严格对照锁定统计口径，提出 3 个犀利、直击方法学与实证逻辑要害的答辩追问问题，并为每个问题配套给出可直接上台作答的统计防守策略。\n"
+            "严格硬性约束：\n"
+            "1. 只能引用选中片段与锁定统计口径中真实存在的统计量，绝对禁止编造任何新样本量、新系数或 p=0.000。\n"
+            "2. 若 Cronbach α < 0.70，严禁粉饰为“信度良好”“内部一致性良好”或“达到理想信度”，须给出如实界定探索性偏低区间及后续增补题项的坦诚防守口径。\n"
+            "3. 严禁出现方头括号或直角引号，不要输出 Markdown 标题井号或代码块围栏。\n"
+            "4. 请按“追问一：…… / 防守策略：……”至“追问三：…… / 防守策略：……”分三段清晰输出（总计约 450–850 字）。\n\n"
+            f"{topic_line}"
+            f"所在章节：{section_title}\n"
+            f"{instr_line}"
+            f"锁定统计口径：\n{locked_stats_summary or '以选中片段已有数值为准'}\n\n"
+            f"待质询选段：\n{selected_text}\n"
+        )
+
+    if action == "deai":
+        mode_directive = (
+            "你是正大杯国奖终审级学术文风重铸主笔。"
+            "请仅对下方选中的报告片段执行去套话、去模板味、强句长节奏爆发度（短句切题、长句展开实证机制、短句收束统计边界）的中文学术重铸，彻底消除翻译腔与机械衔接。"
+        )
+    else:
+        mode_directive = (
+            "你是正大杯国一评审级学术写作主笔。"
+            "请仅对下方选中的报告片段按照用户修改要求执行精准学术改写，采用自然流畅、长短句交错的高爆发度正式中文学术文风。"
+        )
+
+    return (
+        f"{mode_directive}\n"
+        "严格硬性约束：\n"
+        f"1. 绝对禁止篡改、删减或虚构任何样本量、百分比、均值、标准差、相关/回归系数、R²、α 或 p 值。{anchor_rule}\n"
+        f"2. {token_rule}\n"
+        "3. 严禁出现“综上所述、总而言之、由此可见、赋能、抓手、组合拳、多措并举、全方位”等套话；严禁写 p=0.000；严禁把横截面统计关联写成“导致了/决定了/彻底消除了/直接证明了因果”；若 Cronbach α < 0.70，严禁粉饰为“信度良好”“内部一致性良好”或“达到理想信度”。\n"
+        "4. 直接输出改写后的纯正文片段，不要输出标题、Markdown 井号、代码块围栏、方头括号或解释性前后缀。\n\n"
+        f"{topic_line}"
+        f"所在章节：{section_title}\n"
+        f"{instr_line}"
+        f"锁定统计口径：\n{locked_stats_summary or '以选中片段已有数值为准'}\n\n"
+        f"待改写选段：\n{selected_text}\n"
+    )
+
+
+def _validate_selection_qa_critique(
+    selected_text: str,
+    candidate_critique: str,
+    locked_stats_summary: str = "",
+) -> str | None:
+    """Validate jury QA critique enforces zero fabricated sample sizes, zero p=0.000, zero spin, and zero forbidden brackets."""
+    cleaned = _EXPAND_FENCE_RE.sub("", str(candidate_critique or "")).strip()
+    cleaned = _EXPAND_MARKDOWN_HEADING_RE.sub("", cleaned)
+    cleaned = _clean_multiline_outbound(cleaned)
+
+    if len(cleaned) < 40 or len(cleaned) > 6_000:
+        return None
+    if _EXPAND_ZERO_P_RE.search(cleaned):
+        return None
+
+    context_text = f"{selected_text}\n{locked_stats_summary}"
+    if _LOW_ALPHA_RE.search(context_text) and _has_unnegated_alpha_spin(cleaned):
+        return None
+
+    cand_anchors = _extract_locked_stat_anchors(cleaned)
+    cand_n = {a[2:] for a in cand_anchors if a.startswith("n=")}
+    if cand_n:
+        allowed_n_nums = _extract_allowed_sample_integers(context_text)
+        for m_val in cand_n:
+            if m_val not in allowed_n_nums:
+                return None
+
+    return cleaned
+
+
+async def execute_ide_selection_action(
+    *,
+    settings: Any,
+    generator: Any,
+    action: Any,
+    section_title: Any,
+    selected_text: Any,
+    topic: Any = "",
+    user_instruction: Any = "",
+    locked_stats_summary: Any = "",
+) -> dict[str, Any]:
+    """Execute A4 paper selection LLM rewrite, de-AI rhythm reforging, or national jury QA defense critique."""
+    if not isinstance(action, str) or action not in _VALID_SELECTION_ACTIONS:
+        raise ApiError(422, "invalid_input", "选区操作类型须为 rewrite、deai 或 qa。")
+
+    if not isinstance(section_title, str):
+        raise ApiError(422, "invalid_input", "章节标题须为 1 至 160 字文本。")
+    trimmed_title = section_title.strip()
+    if not (1 <= len(trimmed_title) <= 160) or len(section_title) > 160:
+        raise ApiError(422, "invalid_input", "章节标题须为 1 至 160 字文本。")
+
+    if not isinstance(selected_text, str):
+        raise ApiError(422, "invalid_input", "待处理选段须为 4 至 4000 字文本。")
+    trimmed_selected = selected_text.strip()
+    if not (4 <= len(trimmed_selected) <= 4000) or len(selected_text) > 4000:
+        raise ApiError(422, "invalid_input", "待处理选段须为 4 至 4000 字文本。")
+
+    if topic is None:
+        raw_topic = ""
+    elif isinstance(topic, str) and len(topic) <= 200:
+        raw_topic = topic.strip()
+    else:
+        raise ApiError(422, "invalid_input", "研究主题长度不得超过 200 字。")
+
+    if user_instruction is None:
+        raw_instruction = ""
+    elif isinstance(user_instruction, str) and len(user_instruction) <= 600:
+        raw_instruction = user_instruction.strip()
+    else:
+        raise ApiError(422, "invalid_input", "修改指令长度不得超过 600 字。")
+
+    if locked_stats_summary is None:
+        raw_stats = ""
+    elif isinstance(locked_stats_summary, str) and len(locked_stats_summary) <= 3600:
+        raw_stats = locked_stats_summary.strip()
+    else:
+        raise ApiError(422, "invalid_input", "锁定统计口径长度不得超过 3600 字。")
+
+    clean_title = _clean_outbound(trimmed_title)
+    clean_topic = _clean_outbound(raw_topic)
+    clean_instruction = _clean_outbound(raw_instruction)
+    clean_stats = _clean_outbound(raw_stats)
+
+    def _fallback(summary_msg: str) -> dict[str, Any]:
+        return {
+            "action": action,
+            "engine": "deterministic-fallback",
+            "applied": False,
+            "rewrittenText": "",
+            "critique": "",
+            "summary": _clean_outbound(summary_msg),
+        }
+
+    if settings is None or generator is None or not callable(getattr(generator, "complete", None)):
+        return _fallback("当前环境未挂载云端文本精修算力，已回退本地确定性划词工具。")
+
+    upstream_action = "neural_audit" if action == "qa" else "award_skeleton_rewrite"
+    creds = _resolve_upstream_credentials(settings, flagship=False, action=upstream_action)
+    if creds is None:
+        return _fallback("当前未配置托管或外部语言模型凭据，已回退本地确定性划词工具。")
+
+    provider, base_url, model, api_key = creds
+    config = {
+        "provider": provider,
+        "baseUrl": base_url,
+        "model": model,
+        "maxOutputTokens": 1400,
+    }
+    prompt_text = _build_selection_action_prompt(
+        action=action,
+        topic=clean_topic,
+        section_title=clean_title,
+        selected_text=trimmed_selected,
+        user_instruction=clean_instruction,
+        locked_stats_summary=clean_stats,
+    )
+
+    try:
+        raw_out = await generator.complete(config, api_key, prompt_text, 65_536, timeout=35)
+    except Exception:
+        return _fallback("云端精修服务暂时不可用，已回退本地确定性划词工具。")
+
+    engine_label = f"{provider}:{model}"
+    if action == "qa":
+        checked_critique = _validate_selection_qa_critique(
+            trimmed_selected,
+            str(raw_out or ""),
+            locked_stats_summary=clean_stats,
+        )
+        if checked_critique is None:
+            return _fallback("评委质询候选稿未通过实证口径与学术洁净校验，已回退本地核查清单。")
+        return {
+            "action": "qa",
+            "engine": engine_label,
+            "applied": True,
+            "rewrittenText": "",
+            "critique": checked_critique,
+            "summary": "已生成 3 轮国赛终审评委追问与对应统计防守策略。",
+        }
+
+    checked_prose = _validate_expanded_section_prose(
+        trimmed_selected,
+        str(raw_out or ""),
+        locked_stats_summary=clean_stats,
+        min_len_floor=12,
+        min_len_ratio=0.6,
+    )
+    if checked_prose is None:
+        return _fallback("选段改写候选稿未通过数字指纹锁、引证角标保留或学术红线校验，已自动拦截并保留原文。")
+
+    done_summary = (
+        "已完成选段去套话与句长节奏重铸，全部定量锚点与引证角标核验一致。"
+        if action == "deai"
+        else "已完成选段精准学术改写，全部定量锚点与引证角标核验一致。"
+    )
+    return {
+        "action": action,
+        "engine": engine_label,
+        "applied": True,
+        "rewrittenText": checked_prose,
+        "critique": "",
+        "summary": done_summary,
     }

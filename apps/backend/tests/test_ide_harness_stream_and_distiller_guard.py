@@ -1025,3 +1025,369 @@ def test_locked_section_expansion_validator_blocks_token_loss_and_cliches():
     # Clean expanded prose preserving token -> accepted
     good = "聚焦社区助餐供需落差[[引:ref-peek-2014]]，微观实证检验进一步揭示了服务履约细节在老年群体日常获得感中的关键地位。基于有效样本 n = 56 的多元回归结果显示，服务清晰与总体满意保持稳健的正向统计关联（p < .001），该发现在控制多维体验共变后依然成立。"
     assert _validate_expanded_section_prose(orig, good) == good
+
+
+def test_numeric_fingerprint_lock_and_low_alpha_antispinner():
+    from application.services.ide_pipeline import (
+        _extract_locked_stat_anchors,
+        _validate_expanded_section_prose,
+    )
+
+    orig = (
+        "本次实证调研共锁定有效样本 n = 56（回收有效率 93.3%），[[引:ref-peek-2014]]"
+        "多元回归调整后 R² = 0.791，服务清晰维度 Cronbach α = 0.519，标准化系数 β = .51（p < .001）。"
+    )
+    anchors = _extract_locked_stat_anchors(orig)
+    assert "n=56" in anchors
+    assert "93.3%" in anchors
+    assert "0.791" in anchors
+    assert "0.519" in anchors
+    assert "0.51" in anchors
+    assert "p<.001" in anchors
+
+    # 1. Conflicting sample size n = 120 not present in original or locked_stats_summary -> rejected
+    bad_n = (
+        "聚焦社区助餐体验[[引:ref-peek-2014]]，在扩充后的有效样本 n = 120 中（有效率 93.3%），"
+        "模型调整后 R² = 0.791，服务清晰量表 α = 0.519（处于探索性偏低区间），标准化系数 β = 0.51，p < .001。"
+    )
+    assert _validate_expanded_section_prose(orig, bad_n) is None
+
+    # 2. Additional subgroup n = 30 IS allowed when locked_stats_summary explicitly declares n = 30
+    good_with_subgroup = (
+        "聚焦社区助餐供需落差[[引:ref-peek-2014]]，全样本有效口径锁定为 n = 56（回收有效率 93.3%，其中城区子样本 n = 30）。"
+        "回归拟合调整后 R² = 0.791，服务清晰维度 Cronbach α = 0.519（尚未达到理想信度阈值，归属探索性偏低区间），"
+        "标准化回归系数 β = 0.51 且在 p < 0.001 水平呈现稳健正向统计关联。"
+    )
+    assert (
+        _validate_expanded_section_prose(
+            orig,
+            good_with_subgroup,
+            locked_stats_summary="全样本 n = 56，城区子样本 n = 30，乡镇子样本 n = 26，α = 0.519。",
+        )
+        == good_with_subgroup
+    )
+
+    # 3. Altered percentage (93.3% -> 95.0%) -> rejected
+    bad_pct = (
+        "基于有效样本 n = 56（回收有效率 95.0%）[[引:ref-peek-2014]]，模型调整后 R² = 0.791，"
+        "服务清晰维度 α = 0.519（探索性偏低区间），标准化系数 β = 0.51，p < .001。"
+    )
+    assert _validate_expanded_section_prose(orig, bad_pct) is None
+
+    # 4. Altered R² (0.791 -> 0.845) -> rejected
+    bad_r2 = (
+        "基于有效样本 n = 56（回收有效率 93.3%）[[引:ref-peek-2014]]，模型调整后 R² = 0.845，"
+        "服务清晰维度 α = 0.519（探索性偏低区间），标准化系数 β = 0.51，p < .001。"
+    )
+    assert _validate_expanded_section_prose(orig, bad_r2) is None
+
+    # 5. Anti-spin guard: α = 0.519 spun as 信度良好 / 内部一致性良好 / 达到理想信度 -> rejected
+    for spin_phrase in ("表明该量表信度良好", "说明各题项内部一致性良好", "验证其已达到理想信度水平"):
+        bad_spin = (
+            f"基于有效样本 n = 56（回收有效率 93.3%）[[引:ref-peek-2014]]，回归调整后 R² = 0.791，"
+            f"服务清晰维度 α = 0.519，{spin_phrase}，标准化系数 β = 0.51，p < .001。"
+        )
+        assert _validate_expanded_section_prose(orig, bad_spin) is None
+
+    # 6. Anti-spin guard also triggers when low α is declared only in locked_stats_summary
+    orig_no_alpha = "围绕社区助餐量表检验[[引:ref-peek-2014]]，基于有效样本 n = 56 开展信度核验。"
+    bad_summary_spin = "围绕社区助餐量表检验[[引:ref-peek-2014]]，基于有效样本 n = 56 的核验结果表明各维度内部一致性良好，可直接用于后续回归分析。"
+    assert (
+        _validate_expanded_section_prose(
+            orig_no_alpha,
+            bad_summary_spin,
+            locked_stats_summary="有效样本 n = 56，服务清晰维度 α = 0.519。",
+        )
+        is None
+    )
+
+
+def test_bilingual_openalex_14_competition_domains_and_recency_bonus():
+    from application.services.ide_pipeline import (
+        _ZH_ACADEMIC_CONCEPT_MAP,
+        _build_bilingual_openalex_query,
+        _score_openalex_relevance,
+    )
+
+    assert len(_ZH_ACADEMIC_CONCEPT_MAP) == 14
+
+    housing_q, housing_tokens = _build_bilingual_openalex_query("一线城市保租房青年安居满意度调查")
+    assert "housing" in housing_q.lower() or "rental" in housing_q.lower()
+    assert "housing" in housing_tokens and "保租房" in housing_tokens
+
+    pet_q, pet_tokens = _build_bilingual_openalex_query("新世代宠物经济与伴侣动物消费意愿研究")
+    assert "pet" in pet_q.lower()
+    assert "companion animal" in pet_tokens and "宠物" in pet_tokens
+
+    fin_q, fin_tokens = _build_bilingual_openalex_query("数字金融反诈宣传与普惠金融素养提升调查")
+    assert "financial" in fin_q.lower() or "fraud" in fin_q.lower()
+    assert "fraud" in fin_tokens and "反诈" in fin_tokens
+
+    sports_q, sports_tokens = _build_bilingual_openalex_query("城市户外健身与夜间文体活动参与意愿")
+    assert "fitness" in sports_q.lower() or "outdoor" in sports_q.lower()
+    assert "outdoor" in sports_tokens
+
+    voc_q, voc_tokens = _build_bilingual_openalex_query("职业教育产教融合与青年灵活就业质量调研")
+    assert "vocational" in voc_q.lower() or "employment" in voc_q.lower()
+    assert "flexible work" in voc_tokens
+
+    # Gentle recency bonus boosts recent papers (<10k cites) without penalizing 48k-citation classics
+    rel_toks = {"housing", "rental", "satisfaction"}
+    score_2024 = _score_openalex_relevance(
+        {"title": "Affordable rental housing and tenant satisfaction", "source": "Cities", "year": "2024", "doi": "10.1000/a"},
+        rel_toks,
+        [],
+        40,
+    )
+    score_2019 = _score_openalex_relevance(
+        {"title": "Affordable rental housing and tenant satisfaction", "source": "Cities", "year": "2019", "doi": "10.1000/b"},
+        rel_toks,
+        [],
+        40,
+    )
+    score_2015 = _score_openalex_relevance(
+        {"title": "Affordable rental housing and tenant satisfaction", "source": "Cities", "year": "2015", "doi": "10.1000/c"},
+        rel_toks,
+        [],
+        40,
+    )
+    assert round(score_2024 - score_2015, 3) == 1.2
+    assert round(score_2019 - score_2015, 3) == 0.6
+
+
+def test_ide_selection_action_and_8_section_expand_guards(tmp_path: Path, monkeypatch) -> None:
+    engine = _make_sqlite_engine()
+    settings = _make_settings(tmp_path)
+    creds = _seed_two_tenants(engine, settings, monkeypatch)
+    cookie_a, csrf_a = creds["a"]
+
+    mock_replies: list[Any] = []
+    captured_calls: list[dict[str, Any]] = []
+
+    class _MockSelectionGenerator:
+        async def complete(self, config, api_key, message, limit, timeout=30):
+            captured_calls.append({"config": dict(config), "message": message})
+            nxt = mock_replies.pop(0)
+            if isinstance(nxt, Exception):
+                raise nxt
+            return nxt
+
+    captured_actions: list[str] = []
+
+    def _fake_resolve_creds(_settings, *, flagship: bool, action: str = "agent_chat", allow_sync_probe: bool = False):
+        captured_actions.append(action)
+        model_name = "evix-critic-v2-14b" if action == "neural_audit" else "deepseek-chat"
+        return ("deepseek", "https://api.deepseek.com/v1", model_name, "test-key")
+
+    monkeypatch.setattr("application.services.ide_pipeline._resolve_upstream_credentials", _fake_resolve_creds)
+
+    app = create_app(settings=settings, engine=engine, provider=_MockSelectionGenerator())
+    try:
+        # 1. Unauthenticated -> 401
+        with TestClient(app, raise_server_exceptions=False) as anon:
+            r_unauth = anon.post(
+                "/api/ide/selection-action",
+                headers={"Origin": TRUSTED_ORIGIN},
+                json={
+                    "action": "rewrite",
+                    "sectionTitle": "四、核心实证发现",
+                    "selectedText": "有效样本 n = 56，服务清晰与满意度显著正相关。",
+                },
+            )
+            assert r_unauth.status_code == 401
+            assert r_unauth.json()["error"]["code"] == "session_required"
+
+        with TestClient(app, raise_server_exceptions=False) as client_a:
+            client_a.cookies.set(settings.cookie_name, cookie_a)
+            hdrs = {"Origin": TRUSTED_ORIGIN, "X-CSRF-Token": csrf_a}
+
+            # 2. Invalid action & bounds -> 422 invalid_input
+            for bad_payload in (
+                {"action": "summarize", "sectionTitle": "一、背景", "selectedText": "有效样本 n = 56。"},
+                {"action": "rewrite", "sectionTitle": "", "selectedText": "有效样本 n = 56。"},
+                {"action": "deai", "sectionTitle": "一、背景", "selectedText": "太短"},
+            ):
+                r_bad = client_a.post("/api/ide/selection-action", headers=hdrs, json=bad_payload)
+                assert r_bad.status_code == 422, r_bad.text
+                assert r_bad.json()["error"]["code"] == "invalid_input"
+
+            selected_excerpt = (
+                "围绕社区银发助餐体验[[引:ref-peek-2014]]，有效样本 n = 56（有效率 93.3%）的检验显示，"
+                "调整后 R² = 0.791，服务清晰维度 α = 0.519，p < .001。"
+            )
+            locked_summary = "有效样本 n = 56，回收有效率 93.3%，调整后 R² = 0.791，服务清晰维度 α = 0.519，p < .001。"
+
+            # 3. Happy path: rewrite
+            mock_replies.append(
+                "聚焦社区银发助餐履约痛点[[引:ref-peek-2014]]，有效样本 n = 56（有效率 93.3%）的定量证据呈现出清晰的结构分层。"
+                "多元回归调整后 R² = 0.791 且在 p < .001 水平显著；同时需审慎界定，服务清晰维度 α = 0.519 处于探索性偏低区间，后续宜增补测项稳固信度。"
+            )
+            r_rw = client_a.post(
+                "/api/ide/selection-action",
+                headers=hdrs,
+                json={
+                    "action": "rewrite",
+                    "topic": "社区银发智慧助餐实证调研",
+                    "sectionTitle": "四、核心实证发现",
+                    "selectedText": selected_excerpt,
+                    "userInstruction": "强化长短句节奏并如实界定低信度边界",
+                    "lockedStatsSummary": locked_summary,
+                },
+            )
+            assert r_rw.status_code == 200, r_rw.text
+            assert r_rw.headers.get("cache-control") == "no-store"
+            assert r_rw.headers.get("x-content-type-options") == "nosniff"
+            rw_body = r_rw.json()
+            assert rw_body["action"] == "rewrite"
+            assert rw_body["applied"] is True
+            assert rw_body["engine"] == "deepseek:deepseek-chat"
+            assert "[[引:ref-peek-2014]]" in rw_body["rewrittenText"]
+            assert rw_body["critique"] == ""
+            assert captured_actions[-1] == "award_skeleton_rewrite"
+            _assert_zero_prose_leaks(r_rw.text, label="selection-action rewrite")
+
+            # 4. Happy path: deai
+            mock_replies.append(
+                "数字并非抽象符号[[引:ref-peek-2014]]。在有效样本 n = 56（回收有效率 93.3%）的实证检验中，"
+                "回归模型解释力达到调整后 R² = 0.791（p < .001），而服务清晰维度 α = 0.519 则提醒团队将该构念审慎界定为探索性偏低区间。"
+            )
+            r_deai = client_a.post(
+                "/api/ide/selection-action",
+                headers=hdrs,
+                json={
+                    "action": "deai",
+                    "sectionTitle": "四、核心实证发现",
+                    "selectedText": selected_excerpt,
+                    "lockedStatsSummary": locked_summary,
+                },
+            )
+            assert r_deai.status_code == 200, r_deai.text
+            deai_body = r_deai.json()
+            assert deai_body["action"] == "deai"
+            assert deai_body["applied"] is True
+            assert deai_body["engine"] == "deepseek:deepseek-chat"
+            assert "[[引:ref-peek-2014]]" in deai_body["rewrittenText"]
+            assert deai_body["critique"] == ""
+            _assert_zero_prose_leaks(r_deai.text, label="selection-action deai")
+
+            # 5. Happy path: qa (uses neural_audit route & strips forbidden brackets)
+            mock_replies.append(
+                "【追问一】有效样本 n = 56 是否足以支撑多元回归的统计功效？\n"
+                "防守策略：坦陈社区定向拦截调研的样本规模边界，说明已结合有效率 93.3% 与稳健标准误检验确保估计稳定性。\n\n"
+                "【追问二】服务清晰维度 Cronbach α = 0.519 低于 0.70，为何仍纳入模型？\n"
+                "防守策略：不粉饰信度，将其明确界定为探索性偏低区间，并汇报删项敏感性分析与二期增补题项计划。\n\n"
+                "【追问三】横截面调整后 R² = 0.791（p < .001）能否推出因果结论？\n"
+                "防守策略：严格守住相关与预测解释边界，不作强因果断言，辅以分群异质性复核稳健性。"
+            )
+            r_qa = client_a.post(
+                "/api/ide/selection-action",
+                headers=hdrs,
+                json={
+                    "action": "qa",
+                    "sectionTitle": "四、核心实证发现",
+                    "selectedText": selected_excerpt,
+                    "lockedStatsSummary": locked_summary,
+                },
+            )
+            assert r_qa.status_code == 200, r_qa.text
+            qa_body = r_qa.json()
+            assert qa_body["action"] == "qa"
+            assert qa_body["applied"] is True
+            assert qa_body["engine"] == "deepseek:evix-critic-v2-14b"
+            assert qa_body["rewrittenText"] == ""
+            assert "追问一" in qa_body["critique"] and "追问三" in qa_body["critique"]
+            assert captured_actions[-1] == "neural_audit"
+            _assert_zero_prose_leaks(r_qa.text, label="selection-action qa")
+
+            # 6. Rejection when LLM drops [[引:...]] token -> clean 200 deterministic-fallback
+            mock_replies.append(
+                "在有效样本 n = 56（有效率 93.3%）的实证检验中，回归调整后 R² = 0.791（p < .001），服务清晰维度 α = 0.519 处于探索性偏低区间。"
+            )
+            r_drop_tok = client_a.post(
+                "/api/ide/selection-action",
+                headers=hdrs,
+                json={
+                    "action": "rewrite",
+                    "sectionTitle": "四、核心实证发现",
+                    "selectedText": selected_excerpt,
+                    "lockedStatsSummary": locked_summary,
+                },
+            )
+            assert r_drop_tok.status_code == 200, r_drop_tok.text
+            drop_body = r_drop_tok.json()
+            assert drop_body["applied"] is False
+            assert drop_body["engine"] == "deterministic-fallback"
+            assert drop_body["rewrittenText"] == ""
+
+            # 7. Rejection when LLM spins α = 0.519 as 信度良好 -> clean 200 deterministic-fallback
+            mock_replies.append(
+                "围绕社区助餐服务[[引:ref-peek-2014]]，有效样本 n = 56（有效率 93.3%）的回归调整后 R² = 0.791（p < .001），服务清晰维度 α = 0.519，表明量表信度良好。"
+            )
+            r_spin = client_a.post(
+                "/api/ide/selection-action",
+                headers=hdrs,
+                json={
+                    "action": "deai",
+                    "sectionTitle": "四、核心实证发现",
+                    "selectedText": selected_excerpt,
+                    "lockedStatsSummary": locked_summary,
+                },
+            )
+            assert r_spin.status_code == 200, r_spin.text
+            spin_body = r_spin.json()
+            assert spin_body["applied"] is False
+            assert spin_body["engine"] == "deterministic-fallback"
+            assert spin_body["rewrittenText"] == ""
+
+            # 8. Upstream LLM failure -> clean 200 deterministic-fallback (never 500)
+            mock_replies.append(RuntimeError("upstream timeout"))
+            r_err = client_a.post(
+                "/api/ide/selection-action",
+                headers=hdrs,
+                json={
+                    "action": "rewrite",
+                    "sectionTitle": "四、核心实证发现",
+                    "selectedText": selected_excerpt,
+                },
+            )
+            assert r_err.status_code == 200, r_err.text
+            assert r_err.json()["applied"] is False
+            assert r_err.json()["engine"] == "deterministic-fallback"
+
+            # 9. POST /api/ide/expand-sections supports up to 8 sections (and rejects 9 with 422)
+            sections_8 = [
+                {
+                    "id": f"sec-{i}",
+                    "title": f"第 {i} 节 实证讨论",
+                    "body": f"围绕社区银发助餐体验第 {i} 维度开展定量评估[[引:ref-peek-2014]]，有效样本 n = 56，回收有效率 93.3%。",
+                }
+                for i in range(1, 9)
+            ]
+            for i in range(1, 9):
+                mock_replies.append(
+                    f"聚焦社区银发助餐履约实践第 {i} 维度[[引:ref-peek-2014]]，基于有效样本 n = 56（回收有效率 93.3%）的微观观测数据，"
+                    f"本节进一步剖析了服务触点效率与居民日常体验之间的统计关联，为基层供给精细化提供扎实实证支撑。"
+                )
+            r_exp8 = client_a.post(
+                "/api/ide/expand-sections",
+                headers=hdrs,
+                json={
+                    "topic": "社区银发助餐满意度调研",
+                    "lockedStatsSummary": locked_summary,
+                    "sections": sections_8,
+                },
+            )
+            assert r_exp8.status_code == 200, r_exp8.text
+            assert r_exp8.json()["expandedCount"] == 8
+
+            r_exp9 = client_a.post(
+                "/api/ide/expand-sections",
+                headers=hdrs,
+                json={
+                    "topic": "社区银发助餐满意度调研",
+                    "sections": [*sections_8, {"id": "sec-9", "title": "超限节", "body": "有效样本 n = 56 的超限测试正文段落。"}],
+                },
+            )
+            assert r_exp9.status_code == 422
+    finally:
+        engine.dispose()

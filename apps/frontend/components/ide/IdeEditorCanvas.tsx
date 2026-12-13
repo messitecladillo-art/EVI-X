@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type {
   PaperAnnotation,
   PaperSectionDiff,
@@ -91,6 +91,7 @@ type Props = {
   onOpenLibraryHub: () => void;
   onSwitchLibraryTabPath?: (group: IdeTabGroupId, oldPath: string, nextPath: string, nextTitle: string, badge: string) => void;
   onFocusAgent: () => void;
+  onStartTopicBrief?: () => void;
   onOpenQuickOpen: () => void;
   onOpenCommandPalette: () => void;
   onDropLocalFiles: (files: FileList) => void;
@@ -232,6 +233,7 @@ export default function IdeEditorCanvas({
   onOpenLibraryHub,
   onSwitchLibraryTabPath,
   onFocusAgent,
+  onStartTopicBrief,
   onOpenQuickOpen,
   onOpenCommandPalette,
   onDropLocalFiles,
@@ -248,6 +250,7 @@ export default function IdeEditorCanvas({
   const [reportViewMode, setReportViewMode] = useState<'paper' | 'studio' | 'paper-diff'>('paper');
   const [refSubMode, setRefSubMode] = useState<'bib' | 'diagnose'>('bib');
   const [dropActive, setDropActive] = useState(false);
+  const emptyFileInputRef = useRef<HTMLInputElement>(null);
 
   const hasPendingReportDiff = Boolean(
     pendingCandidate &&
@@ -522,33 +525,153 @@ export default function IdeEditorCanvas({
             onDragLeave={() => setDropActive(false)}
             onDrop={handleEmptyDrop}
           >
-            <CaliperSeal mode="spine" compact />
-            <h1 className={styles.emptyTitle}>证见 EVI-X 实证调研工作台</h1>
-            <button
-              type="button"
-              className={styles.libraryHeroBtn}
-              onClick={onOpenLibraryHub}
-            >
-              <Icon name="page-grid" size={16} variant="duotone" />
-              <span>浏览优秀范文与图表资料库</span>
-            </button>
-            <div className={styles.shortcutTable}>
-              <button type="button" className={styles.shortcutRowBtn} onClick={onFocusAgent}>
-                聚焦侧栏对话
+            <input
+              ref={emptyFileInputRef}
+              type="file"
+              aria-label="选择本地问卷 CSV 数据或工程 JSON 备份"
+              accept=".csv,.tsv,.json,.txt,.md,.png,.jpg,.jpeg,.webp,.svg"
+              multiple
+              hidden
+              onChange={e => {
+                if (e.target.files && e.target.files.length > 0) {
+                  onDropLocalFiles(e.target.files);
+                  e.target.value = '';
+                }
+              }}
+            />
+
+            <div className={styles.welcomeStage}>
+              <div className={styles.welcomeEyebrow}>
+                <span className={styles.welcomeEyebrowDot} aria-hidden="true" />
+                <span>证见 EVI-X · 实证调研与国赛排印工坊</span>
+              </div>
+
+              <h1 className={styles.emptyTitle}>把真实调查数据，锻造成出版级实证报告</h1>
+
+              <div className={styles.welcomeCaliperWrap}>
+                <CaliperSeal mode="spine" />
+              </div>
+
+              <div className={styles.welcomeTelemetry} aria-label="核心研究引擎指标">
+                <span className={styles.welcomeTelemetryPill}>
+                  <span className={styles.welcomeTelemetryNum}>205</span> 篇国奖语料
+                </span>
+                <span className={styles.welcomeTelemetryPill}>
+                  <span className={styles.welcomeTelemetryNum}>2,845</span> 县域图鉴
+                </span>
+                <span className={styles.welcomeTelemetryPill}>
+                  <span className={styles.welcomeTelemetryNum}>15</span> 阶计量模型
+                </span>
+                <span className={styles.welcomeTelemetryPill}>
+                  双卷 <span className={styles.welcomeTelemetryNum}>DOCX &amp; XeLaTeX</span>
+                </span>
+              </div>
+
+              <div className={styles.welcomeGrid}>
+                <button
+                  type="button"
+                  className={styles.welcomeCard}
+                  onClick={() => emptyFileInputRef.current?.click()}
+                >
+                  <span className={`${styles.welcomeCardIcon} ${styles.welcomeCardToneEmerald}`} aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width={19} height={19} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="3.5" y="4.5" width="17" height="15" rx="2.2" fill="currentColor" fillOpacity="0.12" />
+                      <path d="M3.5 9.5h17M9.5 9.5v10M15.2 14.5l-2.2-2.2-2.2 2.2M13 12.3V17" />
+                    </svg>
+                  </span>
+                  <span className={styles.welcomeCardBody}>
+                    <span className={styles.welcomeCardTitle}>导入真实问卷 CSV</span>
+                    <span className={styles.welcomeCardDesc}>
+                      一键执行四阶质控、15 阶计量检验与满血实证起草
+                    </span>
+                  </span>
+                  <span className={styles.welcomeCardArrow} aria-hidden="true">›</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.welcomeCard}
+                  onClick={() => (onStartTopicBrief ? onStartTopicBrief() : onFocusAgent())}
+                >
+                  <span className={`${styles.welcomeCardIcon} ${styles.welcomeCardToneTeal}`} aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width={19} height={19} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12 3.8 18.4 7.5v9L12 20.2l-6.4-3.7v-9L12 3.8Z" fill="currentColor" fillOpacity="0.12" />
+                      <path d="M12 8.2v7.6M8.2 12h7.6" />
+                    </svg>
+                  </span>
+                  <span className={styles.welcomeCardBody}>
+                    <span className={styles.welcomeCardTitle}>零数据 3 秒课题定调</span>
+                    <span className={styles.welcomeCardDesc}>
+                      输入课题方向，自动匹配双段标题与六大母型
+                    </span>
+                  </span>
+                  <span className={styles.welcomeCardArrow} aria-hidden="true">›</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.welcomeCard}
+                  onClick={onOpenLibraryHub}
+                >
+                  <span className={`${styles.welcomeCardIcon} ${styles.welcomeCardToneGold}`} aria-hidden="true">
+                    <Icon name="page-grid" size={19} variant="duotone" />
+                  </span>
+                  <span className={styles.welcomeCardBody}>
+                    <span className={styles.welcomeCardTitle}>205 篇获奖范文与图表库</span>
+                    <span className={styles.welcomeCardDesc}>
+                      拆解国奖结构，一键插入三线表与县域图鉴
+                    </span>
+                  </span>
+                  <span className={styles.welcomeCardArrow} aria-hidden="true">›</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.welcomeCard}
+                  onClick={onOpenCommandPalette}
+                >
+                  <span className={`${styles.welcomeCardIcon} ${styles.welcomeCardToneIndigo}`} aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width={19} height={19} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="10.8" cy="10.8" r="6.2" fill="currentColor" fillOpacity="0.12" />
+                      <path d="m15.4 15.4 4.4 4.4M8.6 10.8h4.4M10.8 8.6v4.4" />
+                    </svg>
+                  </span>
+                  <span className={styles.welcomeCardBody}>
+                    <span className={styles.welcomeCardTitle}>快速检索与命令面板</span>
+                    <span className={styles.welcomeCardDesc}>
+                      直达任意章节、双卷合规体检、分屏对照与一键导出
+                    </span>
+                  </span>
+                  <span className={styles.welcomeCardArrow} aria-hidden="true">›</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className={styles.welcomeDropZone}
+                onClick={() => emptyFileInputRef.current?.click()}
+              >
+                <svg viewBox="0 0 20 20" width={15} height={15} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M10 13.5V4.5M6.5 8 10 4.5 13.5 8M4 14.5v1a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1" />
+                </svg>
+                <span>拖入 .csv 问卷数据或 .json 工程备份，即刻启动四阶质控与 15 阶建模</span>
               </button>
-              <kbd className={styles.kbd}>Ctrl+L</kbd>
-              <button type="button" className={styles.shortcutRowBtn} onClick={onOpenQuickOpen}>
-                快速打开文件
-              </button>
-              <kbd className={styles.kbd}>Ctrl+P</kbd>
-              <button type="button" className={styles.shortcutRowBtn} onClick={onOpenCommandPalette}>
-                命令面板
-              </button>
-              <kbd className={styles.kbd}>Ctrl+Shift+P</kbd>
+
+              <div className={styles.shortcutTable}>
+                <button type="button" className={styles.shortcutRowBtn} onClick={onFocusAgent}>
+                  <span>聚焦侧栏对话</span>
+                  <kbd className={styles.kbd}>Ctrl+L</kbd>
+                </button>
+                <button type="button" className={styles.shortcutRowBtn} onClick={onOpenQuickOpen}>
+                  <span>快速打开文件</span>
+                  <kbd className={styles.kbd}>Ctrl+P</kbd>
+                </button>
+                <button type="button" className={styles.shortcutRowBtn} onClick={onOpenCommandPalette}>
+                  <span>命令面板</span>
+                  <kbd className={styles.kbd}>Ctrl+Shift+P</kbd>
+                </button>
+              </div>
             </div>
-            <p className={styles.emptyDropHint}>
-              拖入问卷数据 .csv 或工程备份 .json 即可一键开始
-            </p>
           </div>
         </div>
       );
@@ -636,31 +759,34 @@ export default function IdeEditorCanvas({
           <div className={styles.dockActions}>
             {activeTab.kind === 'report' && !isSecondary && (
               <>
-                <button
-                  type="button"
-                  className={styles.iconBtn}
-                  onClick={() => setReportViewMode('paper')}
-                  style={{ fontWeight: effectiveReportViewMode === 'paper' ? 600 : 400 }}
-                >
-                  A4 纸面预览
-                </button>
-                <button
-                  type="button"
-                  className={styles.iconBtn}
-                  onClick={() => setReportViewMode('studio')}
-                  style={{ fontWeight: effectiveReportViewMode === 'studio' ? 600 : 400 }}
-                >
-                  写作工坊
-                </button>
-                {hasPendingReportDiff && (
+                <div className={styles.segmentedControl} role="group" aria-label="报告视图模式">
                   <button
                     type="button"
-                    className={`${styles.iconBtn} ${effectiveReportViewMode === 'paper-diff' ? styles.reportDiffPillActive : ''}`}
-                    onClick={() => setReportViewMode('paper-diff')}
+                    aria-pressed={effectiveReportViewMode === 'paper'}
+                    className={`${styles.segmentedBtn} ${effectiveReportViewMode === 'paper' ? styles.segmentedBtnActive : ''}`}
+                    onClick={() => setReportViewMode('paper')}
                   >
-                    原位审阅 ({paperDiffs.length})
+                    A4 纸面预览
                   </button>
-                )}
+                  <button
+                    type="button"
+                    aria-pressed={effectiveReportViewMode === 'studio'}
+                    className={`${styles.segmentedBtn} ${effectiveReportViewMode === 'studio' ? styles.segmentedBtnActive : ''}`}
+                    onClick={() => setReportViewMode('studio')}
+                  >
+                    写作工坊
+                  </button>
+                  {hasPendingReportDiff && (
+                    <button
+                      type="button"
+                      aria-pressed={effectiveReportViewMode === 'paper-diff'}
+                      className={`${styles.segmentedBtn} ${effectiveReportViewMode === 'paper-diff' ? styles.segmentedBtnActive : ''}`}
+                      onClick={() => setReportViewMode('paper-diff')}
+                    >
+                      原位审阅 ({paperDiffs.length})
+                    </button>
+                  )}
+                </div>
                 {(() => {
                   const lockTargetId = activeTab.anchor ?? report.report[0]?.id ?? null;
                   if (!lockTargetId) return null;
@@ -668,7 +794,7 @@ export default function IdeEditorCanvas({
                   return (
                     <button
                       type="button"
-                      className={`${styles.iconBtn} ${isLocked ? styles.sectionLockBtnActive : ''}`}
+                      className={`${styles.toolbarActionBtn} ${isLocked ? styles.sectionLockBtnActive : ''}`}
                       aria-label="锁定或解锁当前章节防止覆盖"
                       aria-pressed={isLocked}
                       title={
@@ -678,44 +804,63 @@ export default function IdeEditorCanvas({
                       }
                       onClick={() => onToggleLockSection(lockTargetId)}
                     >
-                      {isLocked ? '已锁定章节' : '锁定当前章节'}
+                      <svg viewBox="0 0 16 16" width={12} height={12} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+                        {isLocked ? (
+                          <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+                        ) : (
+                          <path d="M5.5 7V5a2.5 2.5 0 0 1 4.6-1.3" />
+                        )}
+                      </svg>
+                      <span>{isLocked ? '已锁定章节' : '锁定当前章节'}</span>
                     </button>
                   );
                 })()}
                 <button
                   type="button"
-                  className={styles.iconBtn}
+                  className={styles.toolbarGoldBtn}
                   title="对未锁定章节执行深度学术扩写与文献核验"
                   onClick={onDeepExpandReport}
                 >
-                  ✨ 深度扩写
+                  <svg viewBox="0 0 16 16" width={12} height={12} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M8 2.2 9.8 6.2 13.8 8 9.8 9.8 8 13.8 6.2 9.8 2.2 8 6.2 6.2 8 2.2Z" />
+                  </svg>
+                  <span>深度扩写</span>
                 </button>
               </>
             )}
             {activeTab.kind === 'references' && !isSecondary && (
-              <>
+              <div className={styles.segmentedControl} role="group" aria-label="文献视图模式">
                 <button
                   type="button"
-                  className={styles.iconBtn}
+                  aria-pressed={refSubMode === 'bib'}
+                  className={`${styles.segmentedBtn} ${refSubMode === 'bib' ? styles.segmentedBtnActive : ''}`}
                   onClick={() => setRefSubMode('bib')}
-                  style={{ fontWeight: refSubMode === 'bib' ? 600 : 400 }}
                 >
                   参考文献库
                 </button>
                 <button
                   type="button"
-                  className={styles.iconBtn}
+                  aria-pressed={refSubMode === 'diagnose'}
+                  className={`${styles.segmentedBtn} ${refSubMode === 'diagnose' ? styles.segmentedBtnActive : ''}`}
                   onClick={() => setRefSubMode('diagnose')}
-                  style={{ fontWeight: refSubMode === 'diagnose' ? 600 : 400 }}
                 >
                   选题与文献诊断
                 </button>
-              </>
+              </div>
             )}
           </div>
         </div>
 
-        <div className={styles.paneContent}>{renderTabBody(activeTab, group.id)}</div>
+        <div
+          className={`${styles.paneContent} ${
+            activeTab.kind === 'report' && (isSecondary || effectiveReportViewMode !== 'studio')
+              ? styles.paperDeskCanvas
+              : ''
+          }`}
+        >
+          {renderTabBody(activeTab, group.id)}
+        </div>
       </div>
     );
   };

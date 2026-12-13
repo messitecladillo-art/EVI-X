@@ -13,7 +13,6 @@ import {
   type SetStateAction,
 } from 'react';
 import { Icon } from '@/components/agent/icons';
-import CaliperSeal from '@/components/motion/CaliperSeal';
 import {
   attachmentsFromFiles,
   extractDroppedChatAttachments,
@@ -24,7 +23,7 @@ import type { ReportSection } from '@/lib/editor-model';
 import type { IdeSpillDescriptor } from '@/lib/ide/browser-spill-store';
 import type { IdeAgentStepTrace, IdeHarnessTelemetry } from '@/lib/ide/ide-agent-runner';
 import { IDE_SKILLS, matchAtMentions, type AtMentionItem } from '@/lib/ide/ide-commands';
-import type { VirtualFileNode, WorkspaceChangeSet } from '@/lib/ide/project-fs';
+import type { VirtualFileKind, VirtualFileNode, WorkspaceChangeSet } from '@/lib/ide/project-fs';
 import styles from './IdeWorkbench.module.css';
 
 const ComposerAttachmentBar = dynamic(
@@ -85,7 +84,83 @@ type Props = {
   ) => void;
   onFallbackBriefToQa?: (messageId: string, rawPrompt: string) => void;
   onDeepExpandUnlocks?: () => void;
+  executionMode?: 'fast-rich' | 'deep-llm';
+  onToggleExecutionMode?: (next: 'fast-rich' | 'deep-llm') => void;
+  draftSeed?: { id: number; text: string } | null;
 };
+
+const PIPELINE_STAGES = [
+  { idx: '01', label: '选题' },
+  { idx: '02', label: '问卷' },
+  { idx: '03', label: '抽样' },
+  { idx: '04', label: '检验' },
+  { idx: '05', label: '成文' },
+] as const;
+
+function fileKindDotColor(kind: VirtualFileKind): string {
+  switch (kind) {
+    case 'references':
+      return '#7C3AED';
+    case 'questionnaire':
+    case 'sampling':
+      return '#2563EB';
+    case 'dataset':
+      return '#059669';
+    case 'models':
+    case 'findings':
+      return '#D97706';
+    case 'report':
+    case 'appendices':
+      return '#0D6E68';
+    case 'latex':
+      return '#DC2626';
+    case 'page-art':
+      return '#E11D48';
+    case 'slides':
+    case 'defense':
+      return '#B8862D';
+    default:
+      return '#64748B';
+  }
+}
+
+function renderDiffStatBlocks(addedChars: number, removedChars: number) {
+  const add = Math.max(0, addedChars);
+  const del = Math.max(0, removedChars);
+  const total = add + del;
+  const blocks: Array<'add' | 'del' | 'neutral'> = [];
+  if (total === 0) {
+    for (let i = 0; i < 5; i += 1) blocks.push('neutral');
+  } else {
+    let addCount = Math.round((add / total) * 5);
+    let delCount = Math.round((del / total) * 5);
+    if (add > 0 && addCount === 0) addCount = 1;
+    if (del > 0 && delCount === 0) delCount = 1;
+    while (addCount + delCount > 5) {
+      if (addCount >= delCount) addCount -= 1;
+      else delCount -= 1;
+    }
+    for (let i = 0; i < addCount; i += 1) blocks.push('add');
+    for (let i = 0; i < delCount; i += 1) blocks.push('del');
+    while (blocks.length < 5) blocks.push('neutral');
+  }
+  return (
+    <span className={styles.diffStatBlocks} aria-hidden="true">
+      {blocks.map((kind, idx) => (
+        <span
+          key={idx}
+          className={
+            kind === 'add'
+              ? styles.diffBlockAdd
+              : kind === 'del'
+                ? styles.diffBlockDel
+                : styles.diffBlockNeutral
+          }
+        />
+      ))}
+    </span>
+  );
+}
 
 function formatSeconds(ms?: number): string {
   if (!ms || ms < 100) return '0.1 秒';
@@ -113,13 +188,27 @@ export default function IdeAgentPane({
   onConfirmBriefContract,
   onFallbackBriefToQa,
   onDeepExpandUnlocks,
+  executionMode = 'fast-rich',
+  onToggleExecutionMode,
+  draftSeed = null,
 }: Props) {
   const [draft, setDraft] = useState('');
   const [dropActive, setDropActive] = useState(false);
   const [mentionIdx, setMentionIdx] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState(false);
+  const [expandedChangeSets, setExpandedChangeSets] = useState<Record<string, boolean>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamEndRef = useRef<HTMLDivElement>(null);
+  const lastDraftSeedIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (draftSeed && draftSeed.id !== lastDraftSeedIdRef.current) {
+      lastDraftSeedIdRef.current = draftSeed.id;
+      setDraft(draftSeed.text);
+      setMentionDismissed(false);
+      composerRef.current?.focus();
+    }
+  }, [draftSeed, composerRef]);
 
   useEffect(() => {
     streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -292,7 +381,14 @@ export default function IdeAgentPane({
       >
         {messages.length === 0 ? (
           <div className={styles.agentWelcome}>
-            <CaliperSeal mode="spine" compact />
+            <div className={styles.miniPipelineRail} role="list" aria-label="实证调研五阶段流程">
+              {PIPELINE_STAGES.map(stage => (
+                <div key={stage.idx} className={styles.miniPipelineStep} role="listitem">
+                  <span className={styles.miniPipelineIdx}>{stage.idx}</span>
+                  <span className={styles.miniPipelineLabel}>{stage.label}</span>
+                </div>
+              ))}
+            </div>
             <h2 className={styles.agentWelcomeTitle}>实证调研助手就绪</h2>
             <p className={styles.agentWelcomeDesc}>
               拖入原始调查数据 (.csv)、配图素材或资料库卡片，输入 @ 调用核心研究能力。全部改动先进入差异审阅卡片，经你确认后才写入项目。
@@ -310,47 +406,59 @@ export default function IdeAgentPane({
             <div className={styles.starterList}>
               <button
                 type="button"
-                className={styles.starterBtn}
+                className={`${styles.starterBtn} ${styles.starterToneTeal}`}
                 onClick={() => {
                   setDraft('@全流程成稿 请对当前数据执行四阶清洗、统计建模并生成报告候选变更');
                   composerRef.current?.focus();
                 }}
               >
-                <span>@全流程成稿 一键清洗、建模并起草</span>
-                <span className={styles.starterMeta}>四阶质控 · 回归 · IPA · K-means · 正文与 CTeX</span>
+                <span className={styles.starterContent}>
+                  <span className={styles.starterTitle}>@全流程成稿 一键清洗、建模并起草</span>
+                  <span className={styles.starterMeta}>四阶质控 · 15 阶计量 · IPA · K-means · 正文与 CTeX</span>
+                </span>
+                <span className={styles.starterChevron} aria-hidden="true">›</span>
               </button>
               <button
                 type="button"
-                className={styles.starterBtn}
+                className={`${styles.starterBtn} ${styles.starterToneIndigo}`}
                 onClick={() => {
                   setDraft('@问卷设计 请围绕我的研究主题构建构念量表与质量陷阱题');
                   composerRef.current?.focus();
                 }}
               >
-                <span>@问卷设计 构建高信度调查问卷</span>
-                <span className={styles.starterMeta}>资格筛选 · 李克特量表 · 反向校验 · 注意力题</span>
+                <span className={styles.starterContent}>
+                  <span className={styles.starterTitle}>@问卷设计 构建高信度调查问卷</span>
+                  <span className={styles.starterMeta}>资格筛选 · 李克特量表 · 反向校验 · 注意力题</span>
+                </span>
+                <span className={styles.starterChevron} aria-hidden="true">›</span>
               </button>
               <button
                 type="button"
-                className={styles.starterBtn}
+                className={`${styles.starterBtn} ${styles.starterToneGold}`}
                 onClick={() => {
                   setDraft('@国赛范文骨架 请匹配最适获奖论证母型重塑五步摘要、章节过渡桥与四要素对策');
                   composerRef.current?.focus();
                 }}
               >
-                <span>@国赛范文骨架 套用 205 篇获奖论证母型</span>
-                <span className={styles.starterMeta}>六大高分母型 · 五步单页摘要 · 去模板味表文叙事</span>
+                <span className={styles.starterContent}>
+                  <span className={styles.starterTitle}>@国赛范文骨架 套用 205 篇获奖论证母型</span>
+                  <span className={styles.starterMeta}>六大高分母型 · 五步单页摘要 · 去模板味表文叙事</span>
+                </span>
+                <span className={styles.starterChevron} aria-hidden="true">›</span>
               </button>
               <button
                 type="button"
-                className={styles.starterBtn}
+                className={`${styles.starterBtn} ${styles.starterToneEmerald}`}
                 onClick={() => {
                   setDraft('@国赛精修润色 请检查全报告统计符号、因果边界与学术表述');
                   composerRef.current?.focus();
                 }}
               >
-                <span>@国赛精修润色 审查全文边界与表达</span>
-                <span className={styles.starterMeta}>横截面关联约束 · 统计格式 · 双卷规范</span>
+                <span className={styles.starterContent}>
+                  <span className={styles.starterTitle}>@国赛精修润色 审查全文边界与表达</span>
+                  <span className={styles.starterMeta}>横截面关联约束 · 统计格式 · 双卷规范</span>
+                </span>
+                <span className={styles.starterChevron} aria-hidden="true">›</span>
               </button>
             </div>
           </div>
@@ -405,6 +513,7 @@ export default function IdeAgentPane({
                     rawPrompt={msg.briefContract.rawPrompt}
                     defaultTitle={msg.briefContract.defaultTitle}
                     defaultArchetypeId={msg.briefContract.defaultArchetypeId}
+                    defaultMode={executionMode}
                     status={msg.briefContract.status}
                     disabled={running}
                     onConfirm={decision => onConfirmBriefContract?.(msg.id, decision)}
@@ -456,61 +565,87 @@ export default function IdeAgentPane({
                   </div>
                 )}
 
-                {cs && cs.totalChanged > 0 && (
-                  <div className={styles.changeSetCard} data-testid="ide-changeset-card">
-                    <div className={styles.changeSetHead}>
-                      <div className={styles.changeSetStats}>
-                        <span>变更 {cs.totalChanged} 个文件</span>
-                        <span className={styles.statAdd}>+{cs.totalAddedChars}</span>
-                        <span className={styles.statDel}>-{cs.totalRemovedChars}</span>
+                {cs && cs.totalChanged > 0 && (() => {
+                  const isExpanded = Boolean(expandedChangeSets[msg.id]);
+                  const hasHiddenFiles = cs.files.length > 5;
+                  const visibleFiles = hasHiddenFiles && !isExpanded ? cs.files.slice(0, 5) : cs.files;
+                  const hiddenCount = cs.files.length - visibleFiles.length;
+                  return (
+                    <div className={styles.changeSetCard} data-testid="ide-changeset-card">
+                      <div className={styles.changeSetHead}>
+                        <div className={styles.changeSetStats}>
+                          <span>变更 {cs.totalChanged} 个文件</span>
+                          <span className={styles.statAdd}>+{cs.totalAddedChars}</span>
+                          <span className={styles.statDel}>-{cs.totalRemovedChars}</span>
+                        </div>
+                        <span className={styles.changeSetStatus}>
+                          {csStatus === 'accepted'
+                            ? '已采纳'
+                            : csStatus === 'discarded'
+                              ? '已放弃'
+                              : '待审阅'}
+                        </span>
                       </div>
-                      <span className={styles.changeSetStatus}>
-                        {csStatus === 'accepted'
-                          ? '已采纳'
-                          : csStatus === 'discarded'
-                            ? '已放弃'
-                            : '待审阅'}
-                      </span>
-                    </div>
 
-                    <div className={styles.changeSetFiles}>
-                      {cs.files.map(file => (
+                      <div className={styles.changeSetFiles}>
+                        {visibleFiles.map(file => (
+                          <button
+                            key={file.path}
+                            type="button"
+                            className={styles.changeSetFileBtn}
+                            onClick={() => onReviewChangeSet(msg.id, file.path)}
+                          >
+                            <span className={styles.changeSetFileLeft}>
+                              <span
+                                className={styles.fileKindDot}
+                                style={{ backgroundColor: fileKindDotColor(file.kind) }}
+                                aria-hidden="true"
+                              />
+                              <span className={styles.fileName}>{file.name}</span>
+                            </span>
+                            <span className={styles.changeSetFileRight}>
+                              <span className={styles.statAdd}>+{file.addedChars}</span>
+                              {file.removedChars > 0 && (
+                                <span className={styles.statDel}>-{file.removedChars}</span>
+                              )}
+                              {renderDiffStatBlocks(file.addedChars, file.removedChars)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+
+                      {hasHiddenFiles && (
                         <button
-                          key={file.path}
                           type="button"
-                          className={styles.changeSetFileBtn}
-                          onClick={() => onReviewChangeSet(msg.id, file.path)}
+                          className={styles.changeSetExpandBtn}
+                          onClick={() =>
+                            setExpandedChangeSets(prev => ({ ...prev, [msg.id]: !isExpanded }))
+                          }
                         >
-                          <span className={styles.fileName}>{file.name}</span>
-                          <span>
-                            <span className={styles.statAdd}>+{file.addedChars}</span>{' '}
-                            {file.removedChars > 0 && (
-                              <span className={styles.statDel}>-{file.removedChars}</span>
-                            )}
-                          </span>
+                          {isExpanded ? '收起部分文件 ▴' : `展开其余 ${hiddenCount} 个文件 ▾`}
                         </button>
-                      ))}
-                    </div>
+                      )}
 
-                    <div className={styles.changeSetActions}>
-                      <button
-                        type="button"
-                        className={styles.btnSecondary}
-                        onClick={() => onReviewChangeSet(msg.id)}
-                      >
-                        审阅变更
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.btnPrimary}
-                        disabled={csStatus !== 'pending'}
-                        onClick={() => onAcceptAllChangeSet(msg.id)}
-                      >
-                        {csStatus === 'accepted' ? '已写入项目' : '全部采纳'}
-                      </button>
+                      <div className={styles.changeSetActions}>
+                        <button
+                          type="button"
+                          className={styles.btnSecondary}
+                          onClick={() => onReviewChangeSet(msg.id)}
+                        >
+                          审阅变更
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.btnPrimary}
+                          disabled={csStatus !== 'pending'}
+                          onClick={() => onAcceptAllChangeSet(msg.id)}
+                        >
+                          {csStatus === 'accepted' ? '已写入项目' : '全部采纳'}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {msg.canDeepExpand && onDeepExpandUnlocks && (
                   <button
@@ -627,20 +762,45 @@ export default function IdeAgentPane({
               </button>
             </div>
 
-            {running ? (
-              <button type="button" className={styles.btnSecondary} onClick={onStopRun}>
-                停止
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={styles.btnPrimary}
-                disabled={!draft.trim() && attachments.length === 0}
-                onClick={handleSubmit}
-              >
-                发送
-              </button>
-            )}
+            <div className={styles.composerRightActions}>
+              {onToggleExecutionMode && (
+                <div className={styles.modeTogglePill} role="group" aria-label="成稿执行模式">
+                  <button
+                    type="button"
+                    aria-pressed={executionMode === 'fast-rich'}
+                    className={`${styles.modeToggleBtn} ${executionMode === 'fast-rich' ? styles.modeToggleBtnActive : ''}`}
+                    title="极速满血模式：秒出 15 阶实证统计、矢量图表与规范底稿"
+                    onClick={() => onToggleExecutionMode('fast-rich')}
+                  >
+                    极速
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={executionMode === 'deep-llm'}
+                    className={`${styles.modeToggleBtn} ${executionMode === 'deep-llm' ? styles.modeToggleBtnDeepActive : ''}`}
+                    title="深度学术模式：先算 15 阶统计图表，再并发执行锁数字分章学术深扩"
+                    onClick={() => onToggleExecutionMode('deep-llm')}
+                  >
+                    深度
+                  </button>
+                </div>
+              )}
+
+              {running ? (
+                <button type="button" className={styles.btnSecondary} onClick={onStopRun}>
+                  停止
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.btnPrimary}
+                  disabled={!draft.trim() && attachments.length === 0}
+                  onClick={handleSubmit}
+                >
+                  发送
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

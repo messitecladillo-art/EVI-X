@@ -85,7 +85,10 @@ export default function IdeStatusBar({
           title={isCloudSynced ? '已绑定云端项目，自动保存' : '当前为浏览器本地草稿，建议随时导出备份'}
           onClick={onOpenServices}
         >
-          <span className={styles.syncDot} aria-hidden="true" />
+          <span
+            className={`${styles.syncDot} ${isCloudSynced ? '' : styles.syncDotLocal}`}
+            aria-hidden="true"
+          />
           <span>{isCloudSynced ? '云端同步' : '本地草稿'}</span>
         </button>
 
@@ -100,6 +103,9 @@ export default function IdeStatusBar({
             }
             onClick={onMountOrSyncLocalFolder}
           >
+            <svg viewBox="0 0 16 16" width={12} height={12} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2.2 4.4A1.2 1.2 0 0 1 3.4 3.2h2.8l1.3 1.5h5.1a1.2 1.2 0 0 1 1.2 1.2v5.7a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2V4.4Z" />
+            </svg>
             <span>{localFolderName ? `本地目录: ${localFolderName}` : '挂载本地目录'}</span>
           </button>
         )}
@@ -110,28 +116,37 @@ export default function IdeStatusBar({
           title="查看报告体检与待修复项 (Ctrl+J)"
           onClick={onToggleProblems}
         >
-          <span>
-            ⊗ {errorCount} ⚠ {warningCount} · 体检 {passedChecks}/{totalChecks}
+          <span className={styles.statusMono}>
+            ⊗ {errorCount} ⚠ {warningCount}
+          </span>
+          <span>·</span>
+          <span className={styles.statusMono}>
+            体检 {passedChecks}/{totalChecks}
           </span>
         </button>
 
         <button
           type="button"
-          className={styles.statusItemBtn}
+          className={`${styles.statusItemBtn} ${styles.statusPillScore}`}
           title="查看五维评审仿真与提交前体检"
           onClick={onOpenPreflight}
         >
-          <span>导师评分 {Math.round(juryScore)}/100</span>
+          <span>导师评分</span>
+          <span className={styles.statusMono}>{Math.round(juryScore)}/100</span>
         </button>
 
         <button
           type="button"
-          className={`${styles.statusItemBtn} ${overPageLimit ? styles.statusWarn : ''}`}
+          className={`${styles.statusItemBtn} ${styles.statusPillPages} ${overPageLimit ? styles.statusWarn : ''}`}
           title="正本卷含封面、摘要、目录与正文，须控制在 65 页以内"
           onClick={onToggleProblems}
         >
           <span>
-            正文 {mainChars.toLocaleString('zh-CN')} 字 · 预估 {estimatedPages}/{pageLimit} 页
+            正文 <span className={styles.statusMono}>{mainChars.toLocaleString('zh-CN')}</span> 字 · 正本预估{' '}
+            <span className={styles.statusMono}>
+              {estimatedPages}/{pageLimit}
+            </span>{' '}
+            页
           </span>
         </button>
       </div>
@@ -143,13 +158,16 @@ export default function IdeStatusBar({
           title="查看赛队算力余额与账号服务"
           onClick={onOpenServices}
         >
-          <span>⚡ 算力</span>
+          <svg viewBox="0 0 16 16" width={11} height={11} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 1.8 3.6 9h4.2L7 14.2 12.4 7H8.2L9 1.8Z" />
+          </svg>
+          <span>算力</span>
         </button>
 
         <div className={styles.exportMenuWrap} ref={menuWrapRef}>
           <button
             type="button"
-            className={styles.statusItemBtn}
+            className={`${styles.statusItemBtn} ${styles.statusExportBtn}`}
             aria-expanded={menuOpen}
             aria-haspopup="menu"
             disabled={Boolean(exportingLabel)}
@@ -160,6 +178,7 @@ export default function IdeStatusBar({
 
           {menuOpen && (
             <div className={styles.exportMenu} role="menu" aria-label="终稿导出菜单">
+              <div className={styles.exportMenuHead}>出版交付与工程备份</div>
               <button
                 type="button"
                 role="menuitem"
@@ -167,7 +186,7 @@ export default function IdeStatusBar({
                 onClick={() => triggerExport('export-main-docx')}
               >
                 <span>Word 正本卷</span>
-                <span className={styles.fileBadge}>.docx</span>
+                <span className={`${styles.exportFmtTag} ${styles.exportFmtDocx}`}>.docx</span>
               </button>
               <button
                 type="button"
@@ -176,7 +195,7 @@ export default function IdeStatusBar({
                 onClick={() => triggerExport('export-appendix-docx')}
               >
                 <span>Word 独立附录卷</span>
-                <span className={styles.fileBadge}>.docx</span>
+                <span className={`${styles.exportFmtTag} ${styles.exportFmtDocx}`}>.docx</span>
               </button>
               <button
                 type="button"
@@ -185,7 +204,7 @@ export default function IdeStatusBar({
                 onClick={() => triggerExport('export-pptx')}
               >
                 <span>路演演示文稿</span>
-                <span className={styles.fileBadge}>.pptx</span>
+                <span className={`${styles.exportFmtTag} ${styles.exportFmtPptx}`}>.pptx</span>
               </button>
               <button
                 type="button"
@@ -194,7 +213,7 @@ export default function IdeStatusBar({
                 onClick={() => triggerExport('export-latex')}
               >
                 <span>LaTeX 源码包</span>
-                <span className={styles.fileBadge}>.zip</span>
+                <span className={`${styles.exportFmtTag} ${styles.exportFmtZip}`}>.zip</span>
               </button>
               <button
                 type="button"
@@ -203,7 +222,7 @@ export default function IdeStatusBar({
                 onClick={() => triggerExport('export-bundle-zip')}
               >
                 <span>第十七届双卷交付包</span>
-                <span className={styles.fileBadge}>.zip</span>
+                <span className={`${styles.exportFmtTag} ${styles.exportFmtZip}`}>.zip</span>
               </button>
               <button
                 type="button"
@@ -212,7 +231,7 @@ export default function IdeStatusBar({
                 onClick={() => triggerExport('export-backup-json')}
               >
                 <span>工程备份文件</span>
-                <span className={styles.fileBadge}>.json</span>
+                <span className={`${styles.exportFmtTag} ${styles.exportFmtJson}`}>.json</span>
               </button>
             </div>
           )}

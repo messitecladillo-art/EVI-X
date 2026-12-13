@@ -14,6 +14,7 @@ from application.services.ide_pipeline import (
     _clean_outbound,
     build_ide_pipeline_plan,
     execute_ide_harness_stream_events,
+    execute_ide_selection_action,
     expand_ide_report_sections,
     read_ide_spill_slice,
     search_verified_ide_literature,
@@ -37,6 +38,10 @@ IDE_LIT_LIMIT = 16_384
 IDE_EXPAND_REQUIRED = ("topic", "sections")
 IDE_EXPAND_OPTIONAL = ("lockedStatsSummary",)
 IDE_EXPAND_LIMIT = 131_072
+
+IDE_SELECTION_REQUIRED = ("action", "sectionTitle", "selectedText")
+IDE_SELECTION_OPTIONAL = ("topic", "userInstruction", "lockedStatsSummary")
+IDE_SELECTION_LIMIT = 65_536
 
 _SAFE_SSE_EVENT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
@@ -240,6 +245,28 @@ def register_ide_pipeline(app, *, auth, db, owned_project, settings=None, genera
             topic=data.get("topic"),
             locked_stats_summary=data.get("lockedStatsSummary", ""),
             sections=data.get("sections"),
+        )
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return payload
+
+    @app.post("/api/ide/selection-action")
+    async def run_ide_selection_action(
+        request: Request,
+        response: Response,
+        user=Depends(auth),
+    ):
+        _ = user
+        data = await body(request, IDE_SELECTION_REQUIRED, IDE_SELECTION_OPTIONAL, limit=IDE_SELECTION_LIMIT)
+        payload = await execute_ide_selection_action(
+            settings=settings,
+            generator=generator,
+            action=data.get("action"),
+            section_title=data.get("sectionTitle"),
+            selected_text=data.get("selectedText"),
+            topic=data.get("topic", ""),
+            user_instruction=data.get("userInstruction", ""),
+            locked_stats_summary=data.get("lockedStatsSummary", ""),
         )
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"

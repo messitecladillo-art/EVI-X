@@ -7,6 +7,7 @@ import {
   buildVirtualFileDragPayload,
   IDE_PINNED_LIBRARY_ENTRIES,
   type IdePinnedShelfEntry,
+  type VirtualFileKind,
   type VirtualFileNode,
   type VirtualTree,
 } from '@/lib/ide/project-fs';
@@ -15,6 +16,7 @@ import styles from './IdeWorkbench.module.css';
 type Props = {
   tree: VirtualTree;
   activePath: string | null;
+  activeAnchor?: string | null;
   modifiedPaths: ReadonlySet<string>;
   localFolderName?: string | null;
   localSyncBusy?: boolean;
@@ -31,9 +33,138 @@ type Props = {
 
 const PINNED_EXPLORER_ITEMS = IDE_PINNED_LIBRARY_ENTRIES.filter(item => item.explorerVisible);
 
+function FileTypeGlyph({ kind }: { kind: VirtualFileKind }) {
+  const color = (() => {
+    switch (kind) {
+      case 'references':
+        return '#7C3AED';
+      case 'questionnaire':
+      case 'sampling':
+        return '#2563EB';
+      case 'dataset':
+        return '#059669';
+      case 'models':
+      case 'findings':
+        return '#D97706';
+      case 'report':
+      case 'appendices':
+        return '#0D6E68';
+      case 'latex':
+        return '#DC2626';
+      case 'page-art':
+        return '#E11D48';
+      case 'slides':
+      case 'defense':
+        return '#B8862D';
+      case 'library':
+      case 'artifact-shelf':
+        return '#0D6E68';
+      default:
+        return '#475569';
+    }
+  })();
+
+  return (
+    <span className={styles.fileKindGlyph} style={{ color }} aria-hidden="true">
+      <svg
+        viewBox="0 0 16 16"
+        width={13}
+        height={13}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        focusable="false"
+      >
+        {kind === 'references' && (
+          <>
+            <path d="M3 3.2h4.2A1.8 1.8 0 0 1 9 5v8.2c-.6-.6-1.4-.9-2.2-.9H3V3.2Z" fill="currentColor" fillOpacity="0.14" />
+            <path d="M13 3.2H9.8A1.8 1.8 0 0 0 8 5v8.2c.6-.6 1.4-.9 2.2-.9H13V3.2Z" />
+          </>
+        )}
+        {(kind === 'questionnaire' || kind === 'sampling') && (
+          <>
+            <rect x="2.8" y="2.5" width="10.4" height="11" rx="1.6" fill="currentColor" fillOpacity="0.12" />
+            <path d="M5.2 6h5.6M5.2 8.5h4.2M5.2 11h3" />
+          </>
+        )}
+        {kind === 'dataset' && (
+          <>
+            <rect x="2.2" y="2.8" width="11.6" height="10.4" rx="1.5" fill="currentColor" fillOpacity="0.12" />
+            <path d="M2.2 6.2h11.6M2.2 9.6h11.6M6.4 6.2v7" />
+          </>
+        )}
+        {(kind === 'models' || kind === 'findings') && (
+          <>
+            <path d="M2.6 13h10.8" />
+            <rect x="3.5" y="8" width="2.2" height="5" rx="0.5" fill="currentColor" fillOpacity="0.24" />
+            <rect x="6.9" y="5.5" width="2.2" height="7.5" rx="0.5" fill="currentColor" fillOpacity="0.24" />
+            <rect x="10.3" y="3.2" width="2.2" height="9.8" rx="0.5" fill="currentColor" fillOpacity="0.24" />
+          </>
+        )}
+        {(kind === 'report' || kind === 'appendices') && (
+          <>
+            <path d="M4 2.2h5.4l3 3v8.6H4V2.2Z" fill="currentColor" fillOpacity="0.13" />
+            <path d="M9.4 2.2v3h3M5.8 8h4.4M5.8 10.6h3.2" />
+          </>
+        )}
+        {kind === 'latex' && (
+          <>
+            <path d="M5.2 3.2c-1.2 0-1.6.6-1.6 1.8v1.6c0 .8-.4 1.4-1.2 1.4.8 0 1.2.6 1.2 1.4V11c0 1.2.4 1.8 1.6 1.8" />
+            <path d="M10.8 3.2c1.2 0 1.6.6 1.6 1.8v1.6c0 .8.4 1.4 1.2 1.4-.8 0-1.2.6-1.2 1.4V11c0 1.2-.4 1.8-1.6 1.8" />
+            <path d="M6.8 6.4h2.4M8 6.4v4.2" />
+          </>
+        )}
+        {kind === 'page-art' && (
+          <>
+            <rect x="2.4" y="3" width="11.2" height="10" rx="1.6" fill="currentColor" fillOpacity="0.12" />
+            <circle cx="6" cy="6.4" r="1.1" fill="currentColor" stroke="none" />
+            <path d="m3.4 11.4 3.1-2.8 2.2 2 1.7-1.5 2.2 2.3" />
+          </>
+        )}
+        {(kind === 'slides' || kind === 'defense') && (
+          <>
+            <rect x="2.2" y="3.2" width="11.6" height="7.6" rx="1.4" fill="currentColor" fillOpacity="0.14" />
+            <path d="M8 10.8v2.6M5.5 13.4h5M5.2 6.8h5.6" />
+          </>
+        )}
+        {(kind === 'library' || kind === 'artifact-shelf') && (
+          <>
+            <rect x="2.5" y="2.6" width="4.4" height="4.4" rx="1" fill="currentColor" fillOpacity="0.18" />
+            <rect x="9.1" y="2.6" width="4.4" height="4.4" rx="1" stroke="#B8862D" />
+            <rect x="2.5" y="9" width="4.4" height="4.4" rx="1" stroke="#B8862D" />
+            <rect x="9.1" y="9" width="4.4" height="4.4" rx="1" fill="currentColor" fillOpacity="0.18" />
+          </>
+        )}
+        {kind !== 'references' &&
+          kind !== 'questionnaire' &&
+          kind !== 'sampling' &&
+          kind !== 'dataset' &&
+          kind !== 'models' &&
+          kind !== 'findings' &&
+          kind !== 'report' &&
+          kind !== 'appendices' &&
+          kind !== 'latex' &&
+          kind !== 'page-art' &&
+          kind !== 'slides' &&
+          kind !== 'defense' &&
+          kind !== 'library' &&
+          kind !== 'artifact-shelf' && (
+            <>
+              <path d="M3.2 4.4h9.6v8.4H3.2V4.4Z" fill="currentColor" fillOpacity="0.12" />
+              <path d="M5.2 4.4V3h5.6v1.4M6 8.4h4" />
+            </>
+          )}
+      </svg>
+    </span>
+  );
+}
+
 export default function IdeExplorerPane({
   tree,
   activePath,
+  activeAnchor = null,
   modifiedPaths,
   localFolderName,
   localSyncBusy = false,
@@ -193,7 +324,7 @@ export default function IdeExplorerPane({
             </button>
 
             {libraryShelfOpen && (
-              <div role="group">
+              <div className={styles.folderBodyRail} role="group">
                 {PINNED_EXPLORER_ITEMS.map(entry => {
                   const isEntryActive = activePath === entry.path;
                   return (
@@ -211,6 +342,7 @@ export default function IdeExplorerPane({
                         className={styles.fileRowBtn}
                         onClick={() => onOpenPinnedEntry(entry, { pin: true })}
                       >
+                        <FileTypeGlyph kind={entry.kind} />
                         <span className={styles.fileName}>{entry.shortLabel}</span>
                       </button>
 
@@ -275,7 +407,7 @@ export default function IdeExplorerPane({
               </button>
 
               {isOpen && (
-                <div role="group">
+                <div className={styles.folderBodyRail} role="group">
                   {folder.files.map(node => {
                     const isActive = activePath === node.path;
                     const isModified = modifiedPaths.has(node.path);
@@ -323,6 +455,7 @@ export default function IdeExplorerPane({
                                   onOpenFile(node, { pin: true });
                                 }}
                               >
+                                <FileTypeGlyph kind={node.kind} />
                                 <span className={styles.fileName}>{node.name}</span>
                               </button>
 
@@ -392,18 +525,21 @@ export default function IdeExplorerPane({
 
                         {hasChapters && chaptersOpen && (
                           <div className={styles.chapterList}>
-                            {node.chapters!.map(ch => (
-                              <button
-                                key={ch.id}
-                                type="button"
-                                className={styles.chapterBtn}
-                                title={`跳转至 ${ch.title}`}
-                                onClick={() => onOpenFile(node, { pin: false, anchor: ch.id })}
-                              >
-                                <span aria-hidden="true">#</span>
-                                <span className={styles.chapterLabel}>{ch.title}</span>
-                              </button>
-                            ))}
+                            {node.chapters!.map(ch => {
+                              const isChapterActive = isActive && activeAnchor === ch.id;
+                              return (
+                                <button
+                                  key={ch.id}
+                                  type="button"
+                                  className={`${styles.chapterBtn} ${isChapterActive ? styles.chapterBtnActive : ''}`}
+                                  title={`跳转至 ${ch.title}`}
+                                  onClick={() => onOpenFile(node, { pin: false, anchor: ch.id })}
+                                >
+                                  <span className={styles.chapterMarker} aria-hidden="true">§</span>
+                                  <span className={styles.chapterLabel}>{ch.title}</span>
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
                       </div>

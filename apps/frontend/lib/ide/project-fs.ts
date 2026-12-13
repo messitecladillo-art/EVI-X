@@ -301,8 +301,26 @@ export function projectToVirtualTree(snapshot: IdeProjectSnapshot): VirtualTree 
   const { report, design, dataset, customNames } = snapshot;
   const refsCount = report.references?.length ?? 0;
   const qCount = design?.questions?.length ?? 0;
-  const rows = dataset?.table.rows.length ?? 0;
-  const resultsCount = report.quality?.results?.length ?? 0;
+  const registeredResults = report.quality?.results ?? [];
+  let effectiveRows = dataset?.table.rows.length ?? 0;
+  if (effectiveRows === 0 && registeredResults.length > 0) {
+    const qcResult = registeredResults.find(
+      r =>
+        (r.method === 'quality-control' ||
+          r.id.toLowerCase().includes('qc') ||
+          /清洗|质控|质量控制/u.test(r.title)) &&
+        typeof r.n === 'number' &&
+        Number.isFinite(r.n) &&
+        r.n > 0,
+    );
+    effectiveRows = qcResult
+      ? qcResult.n
+      : registeredResults.reduce(
+          (maxN, r) => (typeof r.n === 'number' && Number.isFinite(r.n) && r.n > maxN ? r.n : maxN),
+          0,
+        );
+  }
+  const resultsCount = registeredResults.length;
   const findingsCount = report.quality?.findings?.length ?? 0;
   const mainSections = report.report.filter(s => !isAppendixSection(s));
   const appendixSections = report.report.filter(s => isAppendixSection(s));
@@ -365,7 +383,7 @@ export function projectToVirtualTree(snapshot: IdeProjectSnapshot): VirtualTree 
           '02_问卷与抽样',
           '02_问卷与抽样',
           'sampling',
-          rows > 0 ? `n=${rows}` : '抽样方案',
+          effectiveRows > 0 ? `n=${effectiveRows}` : '抽样方案',
           '多阶段分层抽样、样本量与设计效应',
         ),
       ],
@@ -380,7 +398,7 @@ export function projectToVirtualTree(snapshot: IdeProjectSnapshot): VirtualTree 
           '03_数据与模型',
           '03_数据与模型',
           'dataset',
-          `n=${rows}`,
+          `n=${effectiveRows}`,
           '调查数据表与四阶质控台账',
         ),
         makeNode(

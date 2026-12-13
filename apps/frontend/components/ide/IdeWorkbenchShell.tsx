@@ -227,13 +227,40 @@ export default function IdeWorkbenchShell() {
   // Local synchronized dataset/design overrides when accepted via ChangeSet
   const [acceptedDataset, setAcceptedDataset] = useState<DatasetValue | null>(null);
   const [acceptedDesign, setAcceptedDesign] = useState<Questionnaire | null>(null);
+  const prevSourceDatasetRef = useRef<DatasetValue | null>(reportSource.dataset);
+  const prevSourceDesignRef = useRef<Questionnaire | null>(reportSource.design);
+
+  useEffect(() => {
+    if (reportSource.dataset !== prevSourceDatasetRef.current) {
+      prevSourceDatasetRef.current = reportSource.dataset;
+      if (reportSource.dataset) {
+        setAcceptedDataset(reportSource.dataset);
+      }
+    }
+  }, [reportSource.dataset]);
+
+  useEffect(() => {
+    if (reportSource.design !== prevSourceDesignRef.current) {
+      prevSourceDesignRef.current = reportSource.design;
+      if (reportSource.design) {
+        setAcceptedDesign(reportSource.design);
+      }
+    }
+  }, [reportSource.design]);
 
   const report = useMemo(
     () => reportSource.report ?? createEditorContent(),
     [reportSource.report],
   );
-  const design = reportSource.design ?? acceptedDesign;
-  const dataset = reportSource.dataset ?? acceptedDataset;
+  const design = acceptedDesign ?? reportSource.design;
+  const dataset = acceptedDataset ?? reportSource.dataset;
+
+  const isSignedIn = Boolean(session?.authenticated);
+  const csrfToken = session?.csrfToken ?? null;
+  const [executionModeOverride, setExecutionModeOverride] = useState<'fast-rich' | 'deep-llm' | null>(null);
+  const composerExecutionMode: 'fast-rich' | 'deep-llm' =
+    executionModeOverride ?? (isSignedIn ? 'deep-llm' : 'fast-rich');
+  const [composerDraftSeed, setComposerDraftSeed] = useState<{ id: number; text: string } | null>(null);
 
   const [customNames, setCustomNames] = useState<Record<string, string>>({});
   const [leftDockOpen, setLeftDockOpen] = useState(true);
@@ -801,10 +828,10 @@ export default function IdeWorkbenchShell() {
 
   const commitSnapshotToWorkspace = useCallback(
     (next: IdeProjectSnapshot, options?: { skipDiskFlush?: boolean }) => {
-      if (next.dataset !== dataset) {
+      if (next.dataset !== undefined) {
         setAcceptedDataset(next.dataset);
       }
-      if (next.design !== design) {
+      if (next.design !== undefined) {
         setAcceptedDesign(next.design);
       }
       let usedApplyCandidate = false;
@@ -859,7 +886,7 @@ export default function IdeWorkbenchShell() {
         void flushSnapshotToMountedFolder(next);
       }
     },
-    [applyCandidate, dataset, design, reportSource, setLiveReport, flushSnapshotToMountedFolder],
+    [applyCandidate, reportSource, setLiveReport, flushSnapshotToMountedFolder],
   );
 
   const handleUpdateReport = useCallback(
@@ -996,9 +1023,6 @@ export default function IdeWorkbenchShell() {
     };
   }, [mountedFolderName, running, handlePullLocalFolder]);
 
-  const isSignedIn = Boolean(session?.authenticated);
-  const csrfToken = session?.csrfToken ?? null;
-
   // Send message to autonomous Agent workflow (with 3-second Brief Contract interception for open-ended topics)
   const handleSendMessage = useCallback(
     async (
@@ -1086,6 +1110,7 @@ export default function IdeWorkbenchShell() {
       });
 
       try {
+        const effectiveMode = extraOptions?.mode ?? composerExecutionMode;
         const result = await runIdeAgentWorkflow({
           prompt,
           snapshot: currentSnapshot,
@@ -1095,7 +1120,7 @@ export default function IdeWorkbenchShell() {
           canCallBackendHarness: isSignedIn,
           isSignedIn,
           csrfToken,
-          mode: extraOptions?.mode,
+          mode: effectiveMode,
           lockedSectionIds,
           archetypeId: extraOptions?.archetypeId,
           customTitle: extraOptions?.customTitle,
@@ -1105,7 +1130,7 @@ export default function IdeWorkbenchShell() {
         });
 
         const isFastFullPipeline =
-          extraOptions?.mode !== 'deep-llm' &&
+          effectiveMode !== 'deep-llm' &&
           !extraOptions?.selectionContext &&
           Boolean(result.candidate && /@全流程成稿/u.test(prompt));
 
@@ -1150,7 +1175,7 @@ export default function IdeWorkbenchShell() {
         abortRunRef.current = null;
       }
     },
-    [currentSnapshot, projectId, isSignedIn, csrfToken, lockedSectionIds],
+    [currentSnapshot, projectId, isSignedIn, csrfToken, lockedSectionIds, composerExecutionMode],
   );
 
   const handleConfirmBriefContract = useCallback(
@@ -1488,6 +1513,10 @@ export default function IdeWorkbenchShell() {
   const handleAcceptAllChangeSet = useCallback(
     (messageId?: string) => {
       if (!stagedChange || (messageId && stagedChange.messageId !== messageId)) return;
+      const changedFiles = stagedChange.changeSet.files;
+      const preferredTarget = changedFiles.some(f => f.path === VIRTUAL_FILE_PATHS.report)
+        ? VIRTUAL_FILE_PATHS.report
+        : changedFiles[0]?.path;
       commitSnapshotToWorkspace(stagedChange.candidate);
       const targetMsgId = stagedChange.messageId;
       setMessages(prev =>
@@ -1495,9 +1524,13 @@ export default function IdeWorkbenchShell() {
       );
       setStagedChange(null);
       setTabsState(prev => closeTab(prev, DIFF_REVIEW_PATH, 'primary'));
+      if (preferredTarget) {
+        openPath(preferredTarget, { pin: true });
+      }
+      setDualDockOpen(true);
       showToast('已全部采纳变更并写入当前项目。');
     },
-    [stagedChange, commitSnapshotToWorkspace, showToast],
+    [stagedChange, commitSnapshotToWorkspace, openPath, showToast],
   );
 
   const handleAcceptSingleDiff = useCallback(
@@ -1550,6 +1583,8 @@ export default function IdeWorkbenchShell() {
   }, [stagedChange]);
 
   const activePrimaryPath = tabsState.primary.activePath;
+  const activePrimaryAnchor =
+    tabsState.primary.tabs.find(t => t.path === activePrimaryPath)?.anchor ?? null;
   const activeFocusedGroup = tabsState[tabsState.focusedGroup];
   const activeFocusedTab =
     activeFocusedGroup.tabs.find(t => t.path === activeFocusedGroup.activePath) ??
@@ -1666,11 +1701,15 @@ export default function IdeWorkbenchShell() {
                     onConfirmBriefContract={handleConfirmBriefContract}
                     onFallbackBriefToQa={handleFallbackBriefToQa}
                     onDeepExpandUnlocks={handleDeepExpandReport}
+                    executionMode={composerExecutionMode}
+                    onToggleExecutionMode={nextMode => setExecutionModeOverride(nextMode)}
+                    draftSeed={composerDraftSeed}
                   />
                 ) : (
                   <IdeExplorerPane
                     tree={tree}
                     activePath={activePrimaryPath}
+                    activeAnchor={activePrimaryAnchor}
                     modifiedPaths={modifiedPaths}
                     localFolderName={mountedFolderName}
                     localSyncBusy={localSyncBusy}
@@ -1742,6 +1781,13 @@ export default function IdeWorkbenchShell() {
                 onOpenLibraryHub={() => openPinnedByPath(lastLibraryPathRef.current, { pin: true })}
                 onSwitchLibraryTabPath={handleSwitchLibraryTabPath}
                 onFocusAgent={focusAgentComposer}
+                onStartTopicBrief={() => {
+                  focusAgentComposer();
+                  setComposerDraftSeed({
+                    id: Date.now(),
+                    text: '围绕城市社区适老化助餐服务满意度做一份第十七届国赛实证调研报告',
+                  });
+                }}
                 onOpenQuickOpen={() => {
                   setPaletteInitialQuery('');
                   setPaletteOpen(true);
@@ -1803,6 +1849,7 @@ export default function IdeWorkbenchShell() {
                 <IdeExplorerPane
                   tree={tree}
                   activePath={activePrimaryPath}
+                  activeAnchor={activePrimaryAnchor}
                   modifiedPaths={modifiedPaths}
                   localFolderName={mountedFolderName}
                   localSyncBusy={localSyncBusy}

@@ -20,6 +20,7 @@ export type IdeResearchBriefCardProps = {
   rawPrompt: string;
   defaultTitle: string;
   defaultArchetypeId?: string;
+  defaultMode?: 'fast-rich' | 'deep-llm';
   status: 'pending' | 'confirmed' | 'qa-only';
   disabled?: boolean;
   onConfirm: (decision: IdeBriefContractDecision) => void;
@@ -38,6 +39,7 @@ export default function IdeResearchBriefCard({
   rawPrompt,
   defaultTitle,
   defaultArchetypeId,
+  defaultMode = 'fast-rich',
   status,
   disabled = false,
   onConfirm,
@@ -51,7 +53,7 @@ export default function IdeResearchBriefCard({
       : composeDualTitle(defaultTitle, initialArch.subtitleScope),
   );
   const [titleEditedManually, setTitleEditedManually] = useState(false);
-  const [mode, setMode] = useState<'fast-rich' | 'deep-llm'>('fast-rich');
+  const [mode, setMode] = useState<'fast-rich' | 'deep-llm'>(defaultMode);
 
   const activeArch =
     AWARD_CORPUS_ARCHETYPES.find(a => a.id === archetypeId) ?? AWARD_CORPUS_ARCHETYPES[0];
