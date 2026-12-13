@@ -42,7 +42,14 @@ def create_app(settings=None, mail=None, provider=None, engine=None, knowledge_c
     autonomous_agent.register_autonomous_agent(app, settings=settings, db=deps.db, auth=deps.auth,
         session_user=deps.session_user, lock_user=deps.lock_user, operation=deps.operation,
         owned_project=deps.owned_project, owned_service=deps.owned_service, generator=runtime.generator)
-    ide_pipeline.register_ide_pipeline(app, auth=deps.auth, db=deps.db, owned_project=deps.owned_project)
+    ide_pipeline.register_ide_pipeline(
+        app,
+        auth=deps.auth,
+        db=deps.db,
+        owned_project=deps.owned_project,
+        settings=settings,
+        generator=runtime.generator,
+    )
     mcp_http.register_mcp_http(app, settings=settings, auth=deps.auth, db=deps.db)
     install_security_middleware(app, settings)
     install_boundary_guard(app)

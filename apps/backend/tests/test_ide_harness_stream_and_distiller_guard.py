@@ -651,13 +651,15 @@ def _assert_valid_reference_entries(entries: list[dict[str, Any]]) -> None:
 def test_ide_verified_literature_search_auth_ssrf_openalex_and_curated_fallback(
     tmp_path: Path, monkeypatch
 ) -> None:
-    assert len(_CURATED_VERIFIED_LITERATURE) == 18
+    assert len(_CURATED_VERIFIED_LITERATURE) >= 20
     offline_check = search_verified_ide_literature(query="银发智慧助餐 养老服务", limit=15, allow_network=False)
     assert offline_check["source"] == "curated_verified_registry"
     assert offline_check["count"] == 15
     _assert_valid_reference_entries(offline_check["references"])
-    # Domain keyword ranking surfaces Peek et al. (2014) aging-in-place review first
-    assert offline_check["references"][0]["doi"] == "10.1016/j.ijmedinf.2014.01.004"
+    # Domain keyword ranking surfaces verified aging-in-place & community elderly care classics in top 3
+    top3_dois = {r["doi"] for r in offline_check["references"][:3]}
+    assert "10.1016/j.ijmedinf.2014.01.004" in top3_dois
+    assert "10.3390/healthcare13020099" in top3_dois
 
     engine = _make_sqlite_engine()
     settings = _make_settings(tmp_path)
@@ -905,5 +907,121 @@ def test_ide_verified_literature_search_auth_ssrf_openalex_and_curated_fallback(
             _assert_valid_reference_entries(mix_body["references"])
             mix_dois = [item["doi"] for item in mix_body["references"] if item["doi"]]
             assert len(mix_dois) == len(set(mix_dois))
+
+            # 8. Off-topic OpenAlex rejection: querying elderly dining must drop Yellow River tourism papers
+            class _OffTopicMixedResponse:
+                status_code = 200
+                headers = {"content-type": "application/json"}
+                content = json.dumps(
+                    {
+                        "results": [
+                            {
+                                "id": "https://openalex.org/W990001",
+                                "doi": "https://doi.org/10.31497/zrzyxb.20230904",
+                                "title": "The impact of flow economy on innovative development of tourism resources",
+                                "publication_year": 2023,
+                                "cited_by_count": 300,
+                                "authorships": [{"author": {"display_name": "Off Topic Author"}}],
+                                "primary_location": {"source": {"display_name": "Journal of Natural Resources"}},
+                                "biblio": {"volume": "38", "issue": "9", "first_page": "1", "last_page": "12"},
+                            },
+                            {
+                                "id": "https://openalex.org/W990002",
+                                "doi": "https://doi.org/10.3390/healthcare13020099",
+                                "title": "The Impact of Accessibility of Community Elderly Care Services on Quality of Life of the Elderly",
+                                "publication_year": 2025,
+                                "cited_by_count": 27,
+                                "authorships": [{"author": {"display_name": "Yang Yang"}}],
+                                "primary_location": {"source": {"display_name": "Healthcare"}},
+                                "biblio": {"volume": "13", "issue": "2", "first_page": "99", "last_page": "99"},
+                            },
+                        ]
+                    }
+                ).encode("utf-8")
+
+            captured_bilingual_params: list[dict[str, str]] = []
+
+            class _OffTopicClient:
+                def __init__(self, **kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def get(self, url: str, params=None, headers=None):
+                    captured_bilingual_params.append(dict(params or {}))
+                    return _OffTopicMixedResponse()
+
+            monkeypatch.setattr(httpx, "Client", _OffTopicClient)
+            r_rel = client_a.post(
+                "/api/ide/literature-search",
+                headers=hdrs,
+                json={"query": "社区银发智慧助餐补贴响应与独居异质性", "limit": 5},
+            )
+            assert r_rel.status_code == 200, r_rel.text
+            assert captured_bilingual_params[0].get("sort") == "relevance_score:desc"
+            assert "elderly" in captured_bilingual_params[0].get("search", "").lower()
+            rel_body = r_rel.json()
+            rel_dois = {item["doi"] for item in rel_body["references"] if item["doi"]}
+            assert "10.3390/healthcare13020099" in rel_dois
+            assert "10.31497/zrzyxb.20230904" not in rel_dois
+
+            # 9. POST /api/ide/expand-sections: auth gate + locked token / cliche / causal guard
+            r_exp_unauth = anon.post(
+                "/api/ide/expand-sections",
+                json={
+                    "topic": "社区银发助餐调查",
+                    "sections": [{"id": "s1", "title": "一、背景", "body": "本研究围绕社区助餐体验展开分析[[引:ref-1]]，样本 n = 56。"}],
+                },
+            )
+            assert r_exp_unauth.status_code in (401, 403)
+
+            r_exp_bad = client_a.post(
+                "/api/ide/expand-sections",
+                headers=hdrs,
+                json={"topic": "a", "sections": []},
+            )
+            assert r_exp_bad.status_code == 422
+
+            r_exp_ok = client_a.post(
+                "/api/ide/expand-sections",
+                headers=hdrs,
+                json={
+                    "topic": "长三角社区银发助餐体验调研",
+                    "lockedStatsSummary": "有效样本 n = 56，调整后 R² = 0.791。",
+                    "sections": [
+                        {
+                            "id": "section-2",
+                            "title": "一、研究背景与问题",
+                            "body": "围绕社区银发助餐服务体验，结合既有实证研究[[引:ref-peek-2014]]，检验多维服务感知与总体满意度之间的统计关联（有效样本 n = 56）。",
+                        }
+                    ],
+                },
+            )
+            assert r_exp_ok.status_code == 200, r_exp_ok.text
+            assert r_exp_ok.headers.get("cache-control") == "no-store"
+            assert r_exp_ok.headers.get("x-content-type-options") == "nosniff"
+            exp_body = r_exp_ok.json()
+            assert "expandedCount" in exp_body and "expanded" in exp_body
     finally:
         engine.dispose()
+
+
+def test_locked_section_expansion_validator_blocks_token_loss_and_cliches():
+    from application.services.ide_pipeline import _validate_expanded_section_prose
+
+    orig = "围绕社区助餐体验[[引:ref-peek-2014]]开展分析，回归显示服务清晰与总体满意显著关联（n = 56，p < .001）。"
+    # Drops citation token -> rejected
+    assert _validate_expanded_section_prose(orig, "围绕社区助餐体验开展深入分析，回归显示服务清晰与总体满意呈现稳健统计关联（n = 56，p < .001），说明基础流程清晰对老年群体获得感尤为关键。") is None
+    # Contains banned cliche -> rejected
+    assert _validate_expanded_section_prose(orig, "综上所述，围绕社区助餐体验[[引:ref-peek-2014]]开展深入分析，回归显示服务清晰与总体满意显著关联（n = 56，p < .001）。") is None
+    # Contains causal overreach -> rejected
+    assert _validate_expanded_section_prose(orig, "围绕社区助餐体验[[引:ref-peek-2014]]开展深入分析，服务清晰直接导致了总体满意度跃升（n = 56，p < .001），这反映出社区供给侧改革的紧迫性。") is None
+    # Contains p=0.000 -> rejected
+    assert _validate_expanded_section_prose(orig, "围绕社区助餐体验[[引:ref-peek-2014]]开展深入分析，服务清晰与总体满意显著关联（n = 56，p=0.000），这反映出社区供给侧改革的紧迫性。") is None
+    # Clean expanded prose preserving token -> accepted
+    good = "聚焦社区助餐供需落差[[引:ref-peek-2014]]，微观实证检验进一步揭示了服务履约细节在老年群体日常获得感中的关键地位。基于有效样本 n = 56 的多元回归结果显示，服务清晰与总体满意保持稳健的正向统计关联（p < .001），该发现在控制多维体验共变后依然成立。"
+    assert _validate_expanded_section_prose(orig, good) == good

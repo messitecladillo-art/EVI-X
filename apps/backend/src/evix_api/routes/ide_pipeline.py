@@ -14,6 +14,7 @@ from application.services.ide_pipeline import (
     _clean_outbound,
     build_ide_pipeline_plan,
     execute_ide_harness_stream_events,
+    expand_ide_report_sections,
     read_ide_spill_slice,
     search_verified_ide_literature,
     validate_ide_harness_request_fields,
@@ -33,6 +34,10 @@ IDE_LIT_REQUIRED = ("query",)
 IDE_LIT_OPTIONAL = ("limit",)
 IDE_LIT_LIMIT = 16_384
 
+IDE_EXPAND_REQUIRED = ("topic", "sections")
+IDE_EXPAND_OPTIONAL = ("lockedStatsSummary",)
+IDE_EXPAND_LIMIT = 131_072
+
 _SAFE_SSE_EVENT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
 
@@ -42,7 +47,7 @@ def _encode_sse_frame(event_type: str, payload: dict[str, Any]) -> str:
     return f"event: {safe_event}\ndata: {encoded_json}\n\n"
 
 
-def register_ide_pipeline(app, *, auth, db, owned_project):
+def register_ide_pipeline(app, *, auth, db, owned_project, settings=None, generator=None):
     @app.post("/api/projects/{project_id}/ide/plan")
     async def plan_ide_pipeline(
         project_id: str,
@@ -216,6 +221,25 @@ def register_ide_pipeline(app, *, auth, db, owned_project):
             search_verified_ide_literature,
             query=raw_query,
             limit=eff_limit,
+        )
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return payload
+
+    @app.post("/api/ide/expand-sections")
+    async def expand_ide_sections(
+        request: Request,
+        response: Response,
+        user=Depends(auth),
+    ):
+        _ = user
+        data = await body(request, IDE_EXPAND_REQUIRED, IDE_EXPAND_OPTIONAL, limit=IDE_EXPAND_LIMIT)
+        payload = await expand_ide_report_sections(
+            settings=settings,
+            generator=generator,
+            topic=data.get("topic"),
+            locked_stats_summary=data.get("lockedStatsSummary", ""),
+            sections=data.get("sections"),
         )
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"

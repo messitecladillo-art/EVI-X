@@ -551,18 +551,28 @@ function buildFourElementActionBody(
       ? `（重点面向${clusterPersonas.join('、')}开展分层靶向与差异化分群施策）`
       : '（分层靶向与差异化分群施策）';
 
+  const actionLeadIns = [
+    (title: string, persona: string) => `聚焦核心机制发现“${title}”${persona}`,
+    (title: string, persona: string) => `针对高权重薄弱环节“${title}”${persona}`,
+    (title: string, persona: string) => `面向异质性落地靶点“${title}”${persona}`,
+  ];
+
   const items: string[] = [];
   if (findings.length > 0) {
     findings.slice(0, 3).forEach((finding, idx) => {
       const pillar = archetype.actionPillars[idx % archetype.actionPillars.length];
+      const lead = actionLeadIns[idx % actionLeadIns.length](
+        finding.title,
+        idx === 0 ? personaAnchor : '（差异化分群施策）',
+      );
       items.push(
-        `${idx + 1}. 锚定“${finding.title}”实施靶向改进${idx === 0 ? personaAnchor : '（差异化分群施策）'}。实证依据：${finding.interpretation} 牵头主体：${pillar.owner}。干预动作：${finding.action || pillar.action}。评估与止损边界：${pillar.metricAndStopLoss}。`,
+        `${idx + 1}. ${lead}。实证依据：${finding.interpretation} 牵头主体：${pillar.owner}。干预动作：${finding.action || pillar.action}。评估与止损边界：${pillar.metricAndStopLoss}。`,
       );
     });
   } else {
     archetype.actionPillars.forEach((pillar, idx) => {
       items.push(
-        `${idx + 1}. ${pillar.target}${idx === 0 ? personaAnchor : '（分层靶向与差异化分群施策）'}。实证依据锚点：对应前文高权重薄弱维度与子群异质性检验结果。牵头执行主体：${pillar.owner}。具体干预动作：${pillar.action}。试点复测指标与止损边界：${pillar.metricAndStopLoss}。`,
+        `${idx + 1}. ${pillar.target}${idx === 0 ? personaAnchor : '（分层靶向与差异化分群施策）'}。实证依据：对应前文高权重薄弱维度与子群异质性检验结果。牵头执行主体：${pillar.owner}。具体干预动作：${pillar.action}。试点复测指标与止损边界：${pillar.metricAndStopLoss}。`,
       );
     });
   }
@@ -685,12 +695,15 @@ export function forgeNationalAwardSkeletonReport(
     nextSubtitle !== '研究报告 · 写作草稿' &&
     /(?:——|基于|视角|实证|抽样|调查研究)/u.test(nextSubtitle);
 
+  const explicitArchetypeRequested =
+    Boolean(options?.archetypeId) || prompt.includes(archetype.name);
+
   if (!hasDualInTitle && !hasAcademicSubtitle) {
     nextSubtitle = normalizePaperProse(`——${archetype.subtitleScope}`).slice(0, 140);
     dualTitleApplied = true;
   } else if (
-    !isRichEmpiricalReport &&
-    prompt.includes(archetype.name) &&
+    explicitArchetypeRequested &&
+    report.report.length < 30 &&
     !nextSubtitle.includes(archetype.subtitleScope)
   ) {
     nextSubtitle = normalizePaperProse(`——${archetype.subtitleScope}`).slice(0, 140);
@@ -711,7 +724,7 @@ export function forgeNationalAwardSkeletonReport(
     if (part === 'abstract') {
       const existingAbsText = sectionProseText(sec).trim();
       const hasRichVerifiedAbstract =
-        isRichEmpiricalReport &&
+        report.report.length >= 30 &&
         existingAbsText.length >= 360 &&
         !STARTER_BOILERPLATE_RE.test(existingAbsText) &&
         /(?:R²|R\^\{?2\}?|Cronbach|样本|关键词)/u.test(existingAbsText);

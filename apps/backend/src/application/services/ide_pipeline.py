@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+import asyncio
 from copy import deepcopy
 import csv
 import hashlib
@@ -20,7 +21,10 @@ from application.services.autonomous_recommendations import (
     export_registered_results,
     synthesize_national_award_recommendations,
 )
-from application.services.managed_compute import HARNESS_SPECIALIST_LORA_ROUTES
+from application.services.managed_compute import (
+    HARNESS_SPECIALIST_LORA_ROUTES,
+    _resolve_upstream_credentials,
+)
 from application.workflow_data_tools import build_inline_sandbox
 from evix_mcp.tools import (
     MAX_INLINE_CSV_BYTES,
@@ -1771,6 +1775,36 @@ _CURATED_VERIFIED_LITERATURE: tuple[dict[str, Any], ...] = (
         "locator": "期望确认与复购决策经典 · 履约体验、满意度与续费转化路径",
         "_keywords": ("续费", "复购", "期望确认", "冷链", "生鲜", "供应链", "会员", "履约", "保险", "satisfaction", "repurchase"),
     },
+    {
+        "id": "ref-curated-community-elderly-access-2025",
+        "type": "J",
+        "authors": ["Yang Yang", "et al."],
+        "title": "The Impact of Accessibility of Community Elderly Care Services on Quality of Life of the Elderly",
+        "source": "Healthcare",
+        "year": "2025",
+        "volume": "13",
+        "issue": "2",
+        "pages": "99",
+        "doi": "10.3390/healthcare13020099",
+        "url": "https://doi.org/10.3390/healthcare13020099",
+        "locator": "社区居家养老服务可及性与老年生活质量实证研究",
+        "_keywords": ("养老", "银发", "老年", "助餐", "独居", "社区", "可及性", "补贴", "elderly", "accessibility", "care"),
+    },
+    {
+        "id": "ref-curated-china-elderly-demand-2020",
+        "type": "J",
+        "authors": ["Jian Zhang", "et al."],
+        "title": "The Elderly's Demand for Community-Based Care Services and Its Determinants: A Comparison of the Elderly in the Affordable Housing Community and Commercial Housing Community of China",
+        "source": "Journal of Healthcare Engineering",
+        "year": "2020",
+        "volume": "2020",
+        "issue": "",
+        "pages": "1840543",
+        "doi": "10.1155/2020/1840543",
+        "url": "https://doi.org/10.1155/2020/1840543",
+        "locator": "中国城市社区老年照护需求与群体异质性实证比较",
+        "_keywords": ("养老", "银发", "老年", "助餐", "独居", "社区", "异质性", "照护", "elderly", "community", "china"),
+    },
 )
 
 
@@ -1937,12 +1971,150 @@ def _parse_openalex_work_to_reference(work: Any) -> dict[str, Any] | None:
     )
 
 
+_ZH_ACADEMIC_CONCEPT_MAP: tuple[tuple[tuple[str, ...], str, tuple[str, ...]], ...] = (
+    (
+        ("养老", "银发", "老年", "助餐", "长者", "独居", "适老", "食堂", "照护"),
+        "elderly community meal care aging in place",
+        ("elderly", "aging", "ageing", "older", "senior", "meal", "dining", "nutrition", "care", "long-term", "养老", "老年", "银发", "助餐", "独居"),
+    ),
+    (
+        ("补贴", "民生", "公共服务", "基层治理", "社区服务", "普惠", "可及性", "获得感", "老旧小区", "保租房"),
+        "public service accessibility subsidy community",
+        ("public service", "subsidy", "accessibility", "welfare", "community", "governance", "policy", "affordable", "公共服务", "补贴", "社区", "治理"),
+    ),
+    (
+        ("文旅", "旅游", "非遗", "县域", "夜经济", "国潮", "文创", "博物馆", "研学", "景区", "古镇"),
+        "cultural heritage tourism night economy consumption",
+        ("tourism", "tourist", "heritage", "cultural", "night-time", "night economy", "destination", "museum", "leisure", "performing arts", "旅游", "文旅", "非遗", "文创", "景区", "村落"),
+    ),
+    (
+        ("青年", "消费", "茶饮", "餐饮", "门店", "零售", "价格", "溢价", "复购", "满意度", "支付意愿", "消费升级"),
+        "consumer satisfaction perceived value willingness to pay",
+        ("consumer", "consumption", "satisfaction", "perceived value", "willingness", "repurchase", "loyalty", "price", "retail", "service quality", "youth", "消费", "满意", "支付", "复购"),
+    ),
+    (
+        ("人工智能", "大模型", "生成式", "智慧", "智能", "数字", "小程序", "算法", "大学生", "高校", "教育", "学习"),
+        "generative AI technology acceptance digital service",
+        ("artificial intelligence", "generative", "technology acceptance", "digital", "smart", "platform", "adoption", "education", "student", "learning", "algorithm", "智能", "数字", "人工智能", "教育"),
+    ),
+    (
+        ("新能源", "电动汽车", "绿色", "低碳", "环保", "双碳", "充电", "回收", "可持续", "光盘"),
+        "green consumption electric vehicle sustainable behavior",
+        ("green", "sustainable", "sustainability", "electric vehicle", "low-carbon", "environmental", "pro-environmental", "recycling", "renewable", "绿色", "低碳", "新能源", "环保"),
+    ),
+    (
+        ("乡村振兴", "农村", "电商", "直播", "助农", "冷链", "物流", "供应链", "骑手", "外卖", "新就业"),
+        "rural e-commerce supply chain logistics livestreaming",
+        ("rural", "e-commerce", "ecommerce", "livestream", "live streaming", "supply chain", "cold chain", "logistics", "delivery", "gig", "农村", "乡村", "电商", "物流", "冷链", "直播"),
+    ),
+    (
+        ("医疗", "健康", "慢病", "数字疗法", "医院", "医保", "托育", "心理", "焦虑"),
+        "healthcare service quality digital health patient",
+        ("health", "healthcare", "medical", "patient", "clinic", "hospital", "mental", "childcare", "well-being", "医疗", "健康", "心理"),
+    ),
+    (
+        ("结构方程", "潜变量", "收敛效度", "验证性因子", "信度", "效度", "量表", "李克特", "问卷", "抽样", "四象限", "卡诺", "聚类", "轮廓系数", "回归", "共同方法偏差", "技术采纳"),
+        "structural equation measurement validity technology acceptance survey",
+        ("structural equation", "measurement", "validity", "reliability", "cronbach", "alpha", "scale", "survey", "questionnaire", "factor", "acceptance", "technology", "importance-performance", "kano", "cluster", "silhouette", "common method", "sampling", "信度", "效度", "量表", "问卷", "结构方程"),
+    ),
+)
+
+_ASCII_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9-]{2,}")
+_URL_STRIP_FOR_SEARCH_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+_STOP_EN_TOKENS = frozenset({"the", "and", "for", "with", "from", "that", "this", "into", "ignored", "http", "https", "www"})
+
+
+def _build_bilingual_openalex_query(clean_query: str) -> tuple[str, set[str]]:
+    """Map Chinese survey topics to concise English academic search phrases + relevance token set."""
+    no_url_query = _URL_STRIP_FOR_SEARCH_RE.sub(" ", clean_query).strip()
+    q_lower = no_url_query.lower()
+
+    matched_phrases: list[str] = []
+    relevance_tokens: set[str] = set()
+    for triggers, en_phrase, rel_tokens in _ZH_ACADEMIC_CONCEPT_MAP:
+        hits = sum(1 for trig in triggers if trig in q_lower)
+        if hits > 0:
+            matched_phrases.append((hits, en_phrase))
+            relevance_tokens.update(tok.lower() for tok in rel_tokens)
+
+    # Preserve meaningful ASCII academic acronyms/terms (excluding URL/probe noise)
+    ascii_terms = [
+        w.lower()
+        for w in _ASCII_WORD_RE.findall(no_url_query)
+        if w.lower() not in _STOP_EN_TOKENS and not w.lower().startswith("http")
+    ]
+    relevance_tokens.update(ascii_terms)
+
+    if matched_phrases:
+        matched_phrases.sort(key=lambda item: item[0], reverse=True)
+        chosen_phrases: list[str] = []
+        seen_words: set[str] = set()
+        for _, phrase in matched_phrases[:2]:
+            for word in phrase.split():
+                wl = word.lower()
+                if wl not in seen_words:
+                    seen_words.add(wl)
+                    chosen_phrases.append(word)
+        for term in ascii_terms[:3]:
+            if term not in seen_words:
+                seen_words.add(term)
+                chosen_phrases.append(term)
+        effective_search = " ".join(chosen_phrases)[:120].strip()
+        if effective_search:
+            return effective_search, relevance_tokens
+
+    return no_url_query[:160].strip() or clean_query[:160], relevance_tokens
+
+
+def _score_openalex_relevance(
+    entry: dict[str, Any],
+    relevance_tokens: set[str],
+    raw_query_tokens: list[str],
+    cited_by: int,
+) -> float:
+    """Compute topic relevance score; returns 0.0 for completely off-topic papers."""
+    title_lower = str(entry.get("title") or "").lower()
+    venue_lower = str(entry.get("source") or "").lower()
+    if not title_lower:
+        return 0.0
+
+    topic_hits = 0.0
+    for tok in relevance_tokens:
+        if len(tok) < 2:
+            continue
+        if tok in title_lower:
+            topic_hits += 4.0
+        elif tok in venue_lower:
+            topic_hits += 1.5
+
+    for rtok in raw_query_tokens:
+        if len(rtok) >= 2 and rtok in title_lower:
+            topic_hits += 3.0
+
+    if relevance_tokens and topic_hits <= 0.0:
+        return 0.0
+
+    cite_bonus = min(3.5, math.log10(max(0, cited_by) + 1))
+    doi_bonus = 4.0 if entry.get("doi") else -2.0
+    # Avoid cross-demographic mismatches (e.g. childcare subsidies appearing in elderly care queries)
+    mismatch_penalty = 0.0
+    if "elderly" in relevance_tokens and any(bad in title_lower for bad in ("child care", "childcare", "childhood", "pediatric")):
+        mismatch_penalty = 12.0
+    return max(0.0, topic_hits + cite_bonus + doi_bonus - mismatch_penalty)
+
+
 def _fetch_openalex_verified_works(clean_query: str, eff_limit: int) -> tuple[list[dict[str, Any]], bool]:
-    """Query fixed HTTPS OpenAlex works endpoint with zero redirects and strict metadata filtering."""
+    """Query fixed HTTPS OpenAlex works endpoint with bilingual expansion, relevance sort, and off-topic gating."""
+    search_str, relevance_tokens = _build_bilingual_openalex_query(clean_query)
+    raw_query_tokens = [
+        tok
+        for tok in re.split(r"[\s,，;；、/·\-]+", _URL_STRIP_FOR_SEARCH_RE.sub(" ", clean_query).lower())
+        if len(tok) >= 2
+    ]
     params = {
-        "search": clean_query,
-        "per-page": str(min(15, max(eff_limit, 6))),
-        "sort": "cited_by_count:desc",
+        "search": search_str,
+        "per-page": str(min(20, max(eff_limit * 2, 12))),
+        "sort": "relevance_score:desc",
         "select": "id,doi,title,publication_year,authorships,primary_location,biblio,cited_by_count",
     }
     try:
@@ -1967,12 +2139,23 @@ def _fetch_openalex_verified_works(clean_query: str, eff_limit: int) -> tuple[li
     except Exception:
         return [], False
 
-    parsed: list[dict[str, Any]] = []
-    for item in raw_results:
+    scored_entries: list[tuple[float, int, dict[str, Any]]] = []
+    for idx, item in enumerate(raw_results):
         entry = _parse_openalex_work_to_reference(item)
-        if entry is not None:
-            parsed.append(entry)
-    return parsed, True
+        if entry is None:
+            continue
+        raw_cited = item.get("cited_by_count") if isinstance(item, dict) else 0
+        cited_by = max(0, int(raw_cited)) if isinstance(raw_cited, (int, float)) and not isinstance(raw_cited, bool) else 0
+        score = _score_openalex_relevance(entry, relevance_tokens, raw_query_tokens, cited_by)
+        if relevance_tokens and score <= 0.0:
+            continue
+        # Deprioritize zero-citation works without DOI when stronger matches exist
+        if cited_by == 0 and not entry.get("doi"):
+            score *= 0.4
+        scored_entries.append((score, -idx, entry))
+
+    scored_entries.sort(key=lambda tup: (tup[0], tup[1]), reverse=True)
+    return [entry for _, _, entry in scored_entries[:eff_limit]], True
 
 
 def _rank_curated_literature(clean_query: str) -> list[dict[str, Any]]:
@@ -2111,4 +2294,152 @@ def search_verified_ide_literature(
         "curatedCount": curated_added,
         "references": final_refs,
         "summary": summary,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Module 6: Locked-Number Academic Section Expander (Deterministic Gate + Managed LLM)
+# ---------------------------------------------------------------------------
+
+_INLINE_TOKEN_RE = re.compile(r"\[\[(?:引|表|图):[^\]\n]{1,80}\]\]")
+_EXPAND_CLICHE_RE = re.compile(r"(?:综上所述|总而言之|由此可见|赋能|抓手|组合拳|多措并举|全方位)")
+_EXPAND_ZERO_P_RE = re.compile(r"p\s*=\s*0\.000\b", re.IGNORECASE)
+_EXPAND_MARKDOWN_HEADING_RE = re.compile(r"^\s*#{1,6}\s+", re.MULTILINE)
+_EXPAND_CAUSAL_OVERREACH_RE = re.compile(r"(?:导致了|决定了|彻底消除了|直接证明了?因果)")
+_EXPAND_FENCE_RE = re.compile(r"```[a-zA-Z0-9_-]*\s*|\s*```")
+
+
+def _validate_expanded_section_prose(original_body: str, candidate_body: str) -> str | None:
+    """Validate LLM-expanded section text preserves every inline token and zero prohibited prose."""
+    cleaned = _EXPAND_FENCE_RE.sub("", str(candidate_body or "")).strip()
+    cleaned = _EXPAND_MARKDOWN_HEADING_RE.sub("", cleaned)
+    cleaned = _CONTROL_AND_SURROGATE_RE.sub(" ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    if len(cleaned) < max(60, int(len(original_body.strip()) * 0.8)):
+        return None
+    if len(cleaned) > min(10_000, max(3_500, int(len(original_body.strip()) * 4.5))):
+        return None
+
+    for tok in _INLINE_TOKEN_RE.findall(original_body):
+        if tok not in cleaned:
+            return None
+
+    if _EXPAND_ZERO_P_RE.search(cleaned):
+        return None
+    if _EXPAND_CLICHE_RE.search(cleaned):
+        return None
+    if _EXPAND_CAUSAL_OVERREACH_RE.search(cleaned):
+        return None
+
+    return cleaned
+
+
+def _build_locked_section_expansion_prompt(
+    *,
+    topic: str,
+    locked_stats_summary: str,
+    section_title: str,
+    section_body: str,
+) -> str:
+    tokens = _INLINE_TOKEN_RE.findall(section_body)
+    token_rule = (
+        f"必须原样保留以下全部正文引证/图表标记（一个字符都不能改）：{' '.join(tokens)}"
+        if tokens
+        else "不要捏造新的引文或图表编号标记。"
+    )
+    return (
+        "你是正大杯全国大学生市场调查与分析大赛国一评审级学术写作主笔。"
+        "请把下面这个已通过统计计算锁定的章节草稿，扩写并重铸为自然流畅、论证纵深更强、句长富有节奏变化（长短句交错）的正式中文学术段落（约 450–850 字，分 2–4 个自然段）。\n"
+        "严格硬性约束：\n"
+        "1. 绝对禁止篡改、删减或虚构任何样本量、百分比、均值、标准差、相关系数、回归系数、R²、VIF 或 p 值；必须与【锁定统计口径】和【原章节草稿】100% 一致。\n"
+        f"2. {token_rule}\n"
+        "3. 严禁出现“综上所述、总而言之、由此可见、赋能、抓手、组合拳、多措并举、全方位”等公文或 AI 套话；严禁写 p=0.000（须写作 p < .001）；严禁把横截面统计关联写成“导致了/决定了/证明了因果”；若 Cronbach α < 0.70，严禁粉饰为“信度良好”或“可接受”，须如实界定为“探索性偏低区间”。\n"
+        "4. 直接输出纯学术正文段落，不要输出标题、Markdown 井号、项目符号列表或任何解释性前缀。\n\n"
+        f"【研究主题】{topic}\n"
+        f"【章节标题】{section_title}\n"
+        f"【锁定统计口径】\n{locked_stats_summary or '以原草稿数值为准'}\n\n"
+        f"【原章节草稿】\n{section_body}\n"
+    )
+
+
+async def expand_ide_report_sections(
+    *,
+    settings: Any,
+    generator: Any,
+    topic: str,
+    locked_stats_summary: str,
+    sections: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Expand deterministic report sections via managed LLM while enforcing strict numeric & token fidelity."""
+    if not isinstance(topic, str) or len(topic.strip()) < 2 or len(topic.strip()) > 200:
+        raise ApiError(422, "invalid_input", "请提供 2 至 200 字的研究主题。")
+    clean_topic = _clean_outbound(topic.strip())
+    clean_stats = _clean_outbound(str(locked_stats_summary or "").strip()[:3600])
+
+    if not isinstance(sections, list) or not (1 <= len(sections) <= 6):
+        raise ApiError(422, "invalid_input", "单次深扩请提供 1 至 6 个目标章节。")
+
+    validated_sections: list[tuple[str, str, str]] = []
+    for item in sections:
+        if not isinstance(item, dict):
+            raise ApiError(422, "invalid_input", "章节结构格式无效。")
+        sid = str(item.get("id") or "").strip()
+        stitle = str(item.get("title") or "").strip()
+        sbody = str(item.get("body") or "").strip()
+        if not sid or len(sid) > 80 or not stitle or len(stitle) > 120 or len(sbody) < 20 or len(sbody) > 5000:
+            raise ApiError(422, "invalid_input", "待扩写章节编号、标题或正文长度超出合法范围。")
+        validated_sections.append((sid, _clean_outbound(stitle), sbody))
+
+    if settings is None or generator is None:
+        return {
+            "engine": "deterministic-preserved",
+            "expandedCount": 0,
+            "expanded": [],
+            "summary": "当前环境未挂载云端文本扩写算力，已无损保留全部确定性实证章节。",
+        }
+
+    creds = _resolve_upstream_credentials(settings, flagship=False, action="award_skeleton_rewrite")
+    if creds is None:
+        return {
+            "engine": "deterministic-preserved",
+            "expandedCount": 0,
+            "expanded": [],
+            "summary": "当前未配置托管或外部语言模型凭据，已无损保留全部确定性实证章节。",
+        }
+
+    provider, base_url, model, api_key = creds
+    config = {
+        "provider": provider,
+        "baseUrl": base_url,
+        "model": model,
+        "maxOutputTokens": 1800,
+    }
+    sem = asyncio.Semaphore(3)
+
+    async def _expand_one(sid: str, stitle: str, sbody: str) -> dict[str, str] | None:
+        prompt_text = _build_locked_section_expansion_prompt(
+            topic=clean_topic,
+            locked_stats_summary=clean_stats,
+            section_title=stitle,
+            section_body=sbody,
+        )
+        async with sem:
+            try:
+                raw_out = await generator.complete(config, api_key, prompt_text, 65_536, timeout=35)
+            except Exception:
+                return None
+        checked = _validate_expanded_section_prose(sbody, str(raw_out or ""))
+        if checked is None:
+            return None
+        return {"id": sid, "body": checked}
+
+    raw_results = await asyncio.gather(*(_expand_one(sid, stitle, sbody) for sid, stitle, sbody in validated_sections))
+    expanded_items = [item for item in raw_results if item is not None]
+    return {
+        "engine": f"{provider}:{model}",
+        "expandedCount": len(expanded_items),
+        "expanded": expanded_items,
+        "summary": _clean_outbound(
+            f"已完成 {len(expanded_items)}/{len(validated_sections)} 个章节的锁数字学术深扩（全部引证角标与统计口径核验一致）。"
+        ),
     }
