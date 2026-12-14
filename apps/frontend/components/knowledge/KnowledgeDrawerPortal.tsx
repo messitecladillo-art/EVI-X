@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useHostedSession } from '@/components/hosted/HostedSession';
-import { NAV_ITEMS, navHref, useThemePreference } from '@/components/workbench/shell-kit';
+import { NAV_ITEMS, NavIcon, navHref, useThemePreference } from '@/components/workbench/shell-kit';
 import type { KnowledgeContext, KnowledgeEntry, KnowledgeSearchHit } from '@/lib/knowledge/types';
 import type useKnowledgeAccount from './useKnowledgeAccount';
 import type { KnowledgeBundle } from './knowledge-bundle';
@@ -115,6 +115,7 @@ export default function KnowledgeDrawerPortal({
   const [commandQuery, setCommandQuery] = useState('');
   const [commandHits, setCommandHits] = useState<KnowledgeSearchHit[]>([]);
   const [commandIndex, setCommandIndex] = useState(0);
+  const [commandScope, setCommandScope] = useState<'all' | 'function' | 'entry' | 'guide'>('all');
   const [entryTabs, setEntryTabs] = useState<Record<string, string>>({});
 
   const searchInput = useRef<HTMLInputElement>(null);
@@ -243,6 +244,7 @@ export default function KnowledgeDrawerPortal({
       setCommandQuery('');
       setCommandHits([]);
       setCommandIndex(0);
+      setCommandScope('all');
     });
     if (!node.open) node.showModal();
     commandInput.current?.focus();
@@ -317,6 +319,8 @@ export default function KnowledgeDrawerPortal({
       id: `function-${item.id}`,
       name: item.title,
       group: '功能',
+      scope: 'function' as const,
+      iconKind: item.icon,
       detail: item.description,
       action: () => {
         onCloseCommand();
@@ -329,6 +333,8 @@ export default function KnowledgeDrawerPortal({
       id: `entry-${hit.entry.id}`,
       name: hit.entry.name,
       group: domains[hit.entry.domain] ?? hit.entry.domain,
+      scope: 'entry' as const,
+      iconKind: 'book',
       detail: hit.entry.definition,
       action: () => {
         setNotice('');
@@ -344,6 +350,8 @@ export default function KnowledgeDrawerPortal({
               id: `method-${card.id}`,
               name: card.title,
               group: '方法',
+              scope: 'guide' as const,
+              iconKind: 'nodes',
               detail: card.researchQuestion,
               action: () => onPickGuideFromCommand('method', card.id),
             }))
@@ -357,14 +365,20 @@ export default function KnowledgeDrawerPortal({
               id: `material-${card.id}`,
               name: card.title,
               group: '资料',
+              scope: 'guide' as const,
+              iconKind: 'folder',
               detail: card.researchQuestion,
               action: () => onPickGuideFromCommand('material', card.id),
             }))
         : [];
-    return [...knowledge, ...navigation, ...methods, ...materials].slice(0, 30);
+    const combined = [...knowledge, ...navigation, ...methods, ...materials];
+    const filtered =
+      commandScope === 'all' ? combined : combined.filter(item => item.scope === commandScope);
+    return filtered.slice(0, 30);
   }, [
     commandQuery,
     commandHits,
+    commandScope,
     pathname,
     auth,
     domains,
@@ -691,9 +705,14 @@ export default function KnowledgeDrawerPortal({
         data-knowledge-dialog
         aria-label="全局搜索"
         onCancel={onCloseCommand}
+        onClick={event => {
+          if (event.target === event.currentTarget) onCloseCommand();
+        }}
       >
         <div className={styles.commandInput}>
-          <span aria-hidden="true">⌕</span>
+          <span className={styles.commandSearchIcon} aria-hidden="true">
+            <NavIcon kind="search" />
+          </span>
           <input
             ref={commandInput}
             value={commandQuery}
@@ -702,7 +721,7 @@ export default function KnowledgeDrawerPortal({
               setCommandHits([]);
               setCommandIndex(0);
             }}
-            placeholder="搜索知识、方法、资料与功能"
+            placeholder="搜索知识、方法、资料与功能…"
             aria-label="全局搜索"
             role="combobox"
             aria-expanded={commandOpen}
@@ -724,28 +743,108 @@ export default function KnowledgeDrawerPortal({
               }
             }}
           />
-          <button type="button" onClick={onCloseCommand} aria-label="关闭全局搜索">
+          {commandQuery && (
+            <button
+              type="button"
+              className={styles.commandClearBtn}
+              aria-label="清空搜索词"
+              onClick={() => {
+                setCommandQuery('');
+                setCommandHits([]);
+                setCommandIndex(0);
+                commandInput.current?.focus();
+              }}
+            >
+              清空
+            </button>
+          )}
+          <button
+            type="button"
+            className={styles.commandEscBtn}
+            onClick={onCloseCommand}
+            aria-label="关闭全局搜索"
+          >
             Esc
           </button>
         </div>
-        <div id="knowledge-command-results" role="listbox" className={styles.commandResults}>
-          {commandResults.map(item => (
-            <button
-              type="button"
-              id={item.id}
-              key={item.id}
-              role="option"
-              aria-selected={activeCommand?.id === item.id}
-              onClick={item.action}
-            >
-              <span>{item.group}</span>
-              <strong>{item.name}</strong>
-              <small>{item.detail}</small>
-            </button>
-          ))}
-          {commandResults.length === 0 && <p>没有找到对应内容，请换一个关键词。</p>}
+
+        <div className={styles.commandFilterBar} role="tablist" aria-label="检索范围筛选">
+          <div className={styles.commandFilterPills}>
+            {(
+              [
+                { id: 'all', label: '全部结果' },
+                { id: 'function', label: '工作台功能' },
+                { id: 'entry', label: '统计知识库' },
+                { id: 'guide', label: '方法与资料' },
+              ] as const
+            ).map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={commandScope === tab.id}
+                className={
+                  commandScope === tab.id ? styles.commandFilterActive : styles.commandFilterBtn
+                }
+                onClick={() => {
+                  setCommandScope(tab.id);
+                  setCommandIndex(0);
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <span className={styles.commandCountBadge}>共 {commandResults.length} 项</span>
         </div>
-        <footer>上下键选择 · 回车打开 · 快捷键快速搜索</footer>
+
+        <div id="knowledge-command-results" role="listbox" className={styles.commandResults}>
+          {commandResults.map((item, idx) => {
+            const selected = activeCommand?.id === item.id;
+            const iconToneClass =
+              item.scope === 'entry'
+                ? styles.cmdIconEntry
+                : item.scope === 'guide'
+                  ? styles.cmdIconGuide
+                  : styles.cmdIconFunc;
+            return (
+              <button
+                type="button"
+                id={item.id}
+                key={item.id}
+                role="option"
+                aria-selected={selected}
+                className={styles.commandRow}
+                onMouseEnter={() => setCommandIndex(idx)}
+                onClick={item.action}
+              >
+                <span className={`${styles.cmdIconTile} ${iconToneClass}`} aria-hidden="true">
+                  <NavIcon kind={item.iconKind} />
+                </span>
+                <span className={styles.cmdBody}>
+                  <strong>{item.name}</strong>
+                  <small>{item.detail}</small>
+                </span>
+                <span className={styles.cmdRight}>
+                  <span className={`${styles.cmdGroupPill} ${iconToneClass}`}>{item.group}</span>
+                  <span className={styles.cmdReturnHint} aria-hidden="true">↵</span>
+                </span>
+              </button>
+            );
+          })}
+          {commandResults.length === 0 && (
+            <div className={styles.commandEmpty}>
+              <strong>没有找到匹配条目</strong>
+              <p>试试输入统计方法（如 KMO、HC3、帕累托、聚类）或切换上方筛选分类。</p>
+            </div>
+          )}
+        </div>
+        <footer className={styles.commandFooter}>
+          <span>
+            <kbd>↑</kbd> <kbd>↓</kbd> 切换 · <kbd>↵</kbd> 打开 · <kbd>Esc</kbd> 关闭
+          </span>
+          <span>证见全局光学检索</span>
+        </footer>
       </dialog>
     </div>,
     document.body,

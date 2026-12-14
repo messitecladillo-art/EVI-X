@@ -625,7 +625,8 @@ export default function IdeEditorCanvas({
               className={styles.prismRippleCanvas}
             />
             <div className={styles.prismHorizonLayer} aria-hidden="true" />
-            <div className={styles.welcomeStage}>
+            <div className={styles.emptyCanvasScroll} data-testid="evix-welcome-scroll">
+              <div className={styles.welcomeStage}>
               <div className={styles.welcomeEyebrow}>
                 <span className={styles.welcomeEyebrowDot} aria-hidden="true" />
                 <span>证见 EVI-X · 光学实证调研与国赛排印工坊</span>
@@ -828,6 +829,7 @@ export default function IdeEditorCanvas({
                   <kbd className={styles.kbd}>Ctrl+Shift+P</kbd>
                 </button>
               </div>
+            </div>
             </div>
           </div>
         </div>
