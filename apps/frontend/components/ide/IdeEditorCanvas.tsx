@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type {
   PaperAnnotation,
   PaperSectionDiff,
@@ -19,6 +19,7 @@ import {
   type ReportSection,
 } from '@/lib/editor-model';
 import { appendEvidenceAppendixSections } from '@/lib/evidence-appendices';
+import type { IdeAgentStepTrace } from '@/lib/ide/ide-agent-runner';
 import {
   type IdeProjectSnapshot,
   type VirtualFileKind,
@@ -78,6 +79,11 @@ type Props = {
   pendingCandidate: IdeProjectSnapshot | null;
   diffFocusPath?: string;
   acceptedDiffPaths: ReadonlySet<string>;
+  running?: boolean;
+  liveStep?: IdeAgentStepTrace | null;
+  liveSteps?: readonly IdeAgentStepTrace[];
+  runStartedAt?: number | null;
+  acceptFlashTick?: number;
   onSelectTab: (path: string, group: IdeTabGroupId) => void;
   onPinTab: (path: string, group: IdeTabGroupId) => void;
   onCloseTab: (path: string, group: IdeTabGroupId) => void;
@@ -220,6 +226,11 @@ export default function IdeEditorCanvas({
   pendingCandidate,
   diffFocusPath,
   acceptedDiffPaths,
+  running = false,
+  liveStep = null,
+  liveSteps = [],
+  runStartedAt = null,
+  acceptFlashTick = 0,
   onSelectTab,
   onPinTab,
   onCloseTab,
@@ -250,7 +261,42 @@ export default function IdeEditorCanvas({
   const [reportViewMode, setReportViewMode] = useState<'paper' | 'studio' | 'paper-diff'>('paper');
   const [refSubMode, setRefSubMode] = useState<'bib' | 'diagnose'>('bib');
   const [dropActive, setDropActive] = useState(false);
+  const [forgeElapsedMs, setForgeElapsedMs] = useState(0);
+  const [paperFlashActive, setPaperFlashActive] = useState(false);
   const emptyFileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!running || !runStartedAt) {
+      setForgeElapsedMs(0);
+      return;
+    }
+    setForgeElapsedMs(Math.max(100, Date.now() - runStartedAt));
+    const timer = window.setInterval(() => {
+      setForgeElapsedMs(Math.max(100, Date.now() - runStartedAt));
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [running, runStartedAt]);
+
+  useEffect(() => {
+    if (acceptFlashTick <= 0) return;
+    setPaperFlashActive(true);
+    const timer = window.setTimeout(() => setPaperFlashActive(false), 1200);
+    return () => window.clearTimeout(timer);
+  }, [acceptFlashTick]);
+
+  const forgeProgressPct = running
+    ? Math.min(
+        96,
+        Math.max(
+          16,
+          Math.round(
+            (((liveStep?.stepIndex ?? 1) - (liveStep?.status === 'done' ? 0 : 0.35)) /
+              Math.max(1, liveStep?.totalSteps ?? 5)) *
+              100,
+          ),
+        ),
+      )
+    : 0;
 
   const hasPendingReportDiff = Boolean(
     pendingCandidate &&
@@ -560,7 +606,10 @@ export default function IdeEditorCanvas({
                   <span className={styles.welcomeTelemetryNum}>2,845</span> 县域图鉴
                 </span>
                 <span className={styles.welcomeTelemetryPill}>
-                  <span className={styles.welcomeTelemetryNum}>15</span> 阶计量模型
+                  <span className={styles.welcomeTelemetryNum}>21</span> 阶实证计量
+                </span>
+                <span className={styles.welcomeTelemetryPill}>
+                  <span className={styles.welcomeTelemetryNum}>14</span> 幅原生矢量图
                 </span>
                 <span className={styles.welcomeTelemetryPill}>
                   双卷 <span className={styles.welcomeTelemetryNum}>DOCX &amp; XeLaTeX</span>
@@ -582,7 +631,7 @@ export default function IdeEditorCanvas({
                   <span className={styles.welcomeCardBody}>
                     <span className={styles.welcomeCardTitle}>导入真实问卷 CSV</span>
                     <span className={styles.welcomeCardDesc}>
-                      一键执行四阶质控、15 阶计量检验与满血实证起草
+                      一键执行四阶质控、21 阶实证计量与 14 幅矢量图起草
                     </span>
                   </span>
                   <span className={styles.welcomeCardArrow} aria-hidden="true">›</span>
@@ -654,7 +703,7 @@ export default function IdeEditorCanvas({
                 <svg viewBox="0 0 20 20" width={15} height={15} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M10 13.5V4.5M6.5 8 10 4.5 13.5 8M4 14.5v1a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1" />
                 </svg>
-                <span>拖入 .csv 问卷数据或 .json 工程备份，即刻启动四阶质控与 15 阶建模</span>
+                <span>拖入 .csv 问卷数据或 .json 工程备份，即刻启动四阶质控与 21 阶实证建模</span>
               </button>
 
               <div className={styles.shortcutTable}>
@@ -857,9 +906,11 @@ export default function IdeEditorCanvas({
             activeTab.kind === 'report' && (isSecondary || effectiveReportViewMode !== 'studio')
               ? styles.paperDeskCanvas
               : ''
-          }`}
+          } ${paperFlashActive ? styles.paperSealFlash : ''}`}
         >
-          {renderTabBody(activeTab, group.id)}
+          <div key={activeTab.path} className={styles.paneRevealWrap}>
+            {renderTabBody(activeTab, group.id)}
+          </div>
         </div>
       </div>
     );
@@ -867,6 +918,42 @@ export default function IdeEditorCanvas({
 
   return (
     <div className={styles.editorArea}>
+      {running && (
+        <div
+          className={styles.centerForgeBanner}
+          data-testid="ide-center-forge-bar"
+          role="status"
+          aria-live="polite"
+        >
+          <div className={styles.centerForgeScanline} aria-hidden="true" />
+          <div className={styles.centerForgeLeft}>
+            <span className={styles.centerForgeSpinner} aria-hidden="true" />
+            <span className={styles.centerForgeStageTag}>
+              步骤 {liveStep?.stepIndex ?? 1}/{liveStep?.totalSteps ?? 5}
+            </span>
+            <strong className={styles.centerForgeTitle}>
+              {liveStep?.label ?? '正在编排 21 阶实证调研与排印引擎'}
+            </strong>
+            <span className={styles.centerForgeDetail}>
+              {liveStep?.detail ?? '四阶质控 → 信效度 → OLS/Logistic → 显性 IPA → A4 排印'}
+            </span>
+          </div>
+          <div className={styles.centerForgeRight}>
+            <span className={styles.centerForgeCount}>
+              已完成 {liveSteps.filter(s => s.status === 'done').length} 阶
+            </span>
+            <span className={styles.centerForgeTimer}>
+              {((forgeElapsedMs || liveStep?.elapsedMs || 100) / 1000).toFixed(1)}s
+            </span>
+            <span className={styles.centerForgeBarTrack} aria-hidden="true">
+              <span
+                className={styles.centerForgeBarFill}
+                style={{ width: `${forgeProgressPct}%` }}
+              />
+            </span>
+          </div>
+        </div>
+      )}
       {renderGroup(tabsState.primary)}
       {tabsState.splitOpen && renderGroup(tabsState.secondary)}
     </div>

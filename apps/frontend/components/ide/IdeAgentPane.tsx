@@ -60,11 +60,23 @@ type Props = {
   messages: readonly IdeChatMessage[];
   running: boolean;
   liveStep: IdeAgentStepTrace | null;
+  liveSteps?: readonly IdeAgentStepTrace[];
+  runStartedAt?: number | null;
   nodes: readonly VirtualFileNode[];
   reportSections: readonly ReportSection[];
   composerRef: RefObject<HTMLTextAreaElement | null>;
   attachments: readonly EvixChatAttachment[];
   onAttachmentsChange: Dispatch<SetStateAction<EvixChatAttachment[]>>;
+  activeTabTitle?: string | null;
+  activeSectionTitle?: string | null;
+  datasetName?: string | null;
+  sampleRowsCount?: number;
+  modelsCount?: number;
+  chartsCount?: number;
+  juryScore?: number;
+  lockedSectionCount?: number;
+  pendingChangeCount?: number;
+  isSignedIn?: boolean;
   onSendMessage: (prompt: string, attachments: readonly EvixChatAttachment[]) => void;
   onStopRun: () => void;
   onNewThread: () => void;
@@ -95,6 +107,14 @@ const PIPELINE_STAGES = [
   { idx: '03', label: '抽样' },
   { idx: '04', label: '检验' },
   { idx: '05', label: '成文' },
+] as const;
+
+const EXECUTION_STAGES = [
+  { idx: '01', label: '载入' },
+  { idx: '02', label: '质控' },
+  { idx: '03', label: '建模' },
+  { idx: '04', label: '成稿' },
+  { idx: '05', label: '体检' },
 ] as const;
 
 function fileKindDotColor(kind: VirtualFileKind): string {
@@ -172,11 +192,23 @@ export default function IdeAgentPane({
   messages,
   running,
   liveStep,
+  liveSteps = [],
+  runStartedAt = null,
   nodes,
   reportSections,
   composerRef,
   attachments,
   onAttachmentsChange,
+  activeTabTitle = null,
+  activeSectionTitle = null,
+  datasetName = null,
+  sampleRowsCount = 0,
+  modelsCount = 0,
+  chartsCount = 0,
+  juryScore = 0,
+  lockedSectionCount = 0,
+  pendingChangeCount = 0,
+  isSignedIn = false,
   onSendMessage,
   onStopRun,
   onNewThread,
@@ -197,9 +229,44 @@ export default function IdeAgentPane({
   const [mentionIdx, setMentionIdx] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState(false);
   const [expandedChangeSets, setExpandedChangeSets] = useState<Record<string, boolean>>({});
+  const [liveNowMs, setLiveNowMs] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamEndRef = useRef<HTMLDivElement>(null);
   const lastDraftSeedIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!running || !runStartedAt) {
+      setLiveNowMs(0);
+      return;
+    }
+    setLiveNowMs(Math.max(100, Date.now() - runStartedAt));
+    const timer = window.setInterval(() => {
+      setLiveNowMs(Math.max(100, Date.now() - runStartedAt));
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [running, runStartedAt]);
+
+  const activeStageNumber = running
+    ? Math.max(1, Math.min(5, liveStep?.stepIndex ?? 1))
+    : modelsCount > 0
+      ? 5
+      : sampleRowsCount > 0
+        ? 3
+        : 1;
+
+  const liveProgressPct = running
+    ? Math.min(
+        96,
+        Math.max(
+          14,
+          Math.round(
+            (((liveStep?.stepIndex ?? 1) - (liveStep?.status === 'done' ? 0 : 0.4)) /
+              Math.max(1, liveStep?.totalSteps ?? 5)) *
+              100,
+          ),
+        ),
+      )
+    : 0;
 
   useEffect(() => {
     if (draftSeed && draftSeed.id !== lastDraftSeedIdRef.current) {
@@ -212,7 +279,7 @@ export default function IdeAgentPane({
 
   useEffect(() => {
     streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, liveStep?.stepIndex]);
+  }, [messages.length, liveStep?.stepIndex, liveSteps.length, running]);
 
   // Detect active @ or / trigger at the end of draft
   const triggerState = useMemo(() => {
@@ -325,10 +392,23 @@ export default function IdeAgentPane({
           onClick={onOpenProjects}
           title={`当前项目：${projectTitle}`}
         >
+          <span
+            className={`${styles.dockLiveLed} ${running ? styles.dockLiveLedActive : pendingChangeCount > 0 ? styles.dockLiveLedGold : ''}`}
+            aria-hidden="true"
+          />
           <span className={styles.dockTitleText}>{projectTitle}</span>
         </button>
 
         <div className={styles.dockActions}>
+          <span className={styles.dockTelemetryChip} aria-live="polite">
+            {running
+              ? `运算 ${formatSeconds(liveNowMs || liveStep?.elapsedMs)}`
+              : pendingChangeCount > 0
+                ? `待审 ${pendingChangeCount} 项`
+                : modelsCount > 0
+                  ? `${modelsCount} 模型 · ${juryScore}分`
+                  : '21阶就绪'}
+          </span>
           <button
             type="button"
             className={styles.iconBtn}
@@ -382,14 +462,29 @@ export default function IdeAgentPane({
         {messages.length === 0 ? (
           <div className={styles.agentWelcome}>
             <div className={styles.miniPipelineRail} role="list" aria-label="实证调研五阶段流程">
-              {PIPELINE_STAGES.map(stage => (
-                <div key={stage.idx} className={styles.miniPipelineStep} role="listitem">
-                  <span className={styles.miniPipelineIdx}>{stage.idx}</span>
-                  <span className={styles.miniPipelineLabel}>{stage.label}</span>
-                </div>
-              ))}
+              {PIPELINE_STAGES.map((stage, sIdx) => {
+                const stepNo = sIdx + 1;
+                const isDone = stepNo < activeStageNumber;
+                const isCurrent = stepNo === activeStageNumber;
+                return (
+                  <div
+                    key={stage.idx}
+                    className={`${styles.miniPipelineStep} ${isCurrent ? styles.miniPipelineStepActive : ''} ${isDone ? styles.miniPipelineStepDone : ''}`}
+                    role="listitem"
+                  >
+                    <span className={styles.miniPipelineIdx}>{stage.idx}</span>
+                    <span className={styles.miniPipelineLabel}>{stage.label}</span>
+                  </div>
+                );
+              })}
             </div>
-            <h2 className={styles.agentWelcomeTitle}>实证调研助手就绪</h2>
+            <div className={styles.agentWelcomeHead}>
+              <h2 className={styles.agentWelcomeTitle}>实证调研助手就绪</h2>
+              <span className={styles.agentEngineBadge}>
+                <span className={styles.agentEnginePulse} aria-hidden="true" />
+                <span>21 阶实证引擎在线</span>
+              </span>
+            </div>
             <p className={styles.agentWelcomeDesc}>
               拖入原始调查数据 (.csv)、配图素材或资料库卡片，输入 @ 调用核心研究能力。全部改动先进入差异审阅卡片，经你确认后才写入项目。
             </p>
@@ -414,7 +509,7 @@ export default function IdeAgentPane({
               >
                 <span className={styles.starterContent}>
                   <span className={styles.starterTitle}>@全流程成稿 一键清洗、建模并起草</span>
-                  <span className={styles.starterMeta}>四阶质控 · 15 阶计量 · IPA · K-means · 正文与 CTeX</span>
+                  <span className={styles.starterMeta}>四阶质控 · 21 阶计量 · 14 矢量图 · 显性 IPA · 双卷 CTeX</span>
                 </span>
                 <span className={styles.starterChevron} aria-hidden="true">›</span>
               </button>
@@ -653,8 +748,10 @@ export default function IdeAgentPane({
                     className={styles.deepExpandCtaBtn}
                     disabled={running}
                     onClick={onDeepExpandUnlocks}
+                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                   >
-                    ✨ 深度扩写未锁定章节
+                    <Icon name="spark-gold" size={14} variant="duotone" />
+                    <span>深度扩写未锁定章节</span>
                   </button>
                 )}
               </div>
@@ -662,13 +759,99 @@ export default function IdeAgentPane({
           })
         )}
 
-        {running && liveStep && (
-          <div className={styles.liveTraceRow} role="status" aria-live="polite">
-            <span className={styles.liveDot} aria-hidden="true" />
-            <span className={styles.fileName}>
-              正在执行 · {liveStep.label} ({liveStep.stepIndex}/{liveStep.totalSteps}) · {formatSeconds(liveStep.elapsedMs)} ›
-            </span>
-          </div>
+        {running && (
+          <section
+            className={styles.liveTheaterCard}
+            data-testid="ide-execution-theater"
+            role="status"
+            aria-live="polite"
+            aria-label="研究引擎实时执行编排"
+          >
+            <div className={styles.liveTheaterHead}>
+              <div className={styles.liveTheaterOrb} aria-hidden="true">
+                <svg className={styles.liveOrbOuter} viewBox="0 0 36 36" width={34} height={34} fill="none">
+                  <polygon
+                    points="18,2.5 31.4,10.2 31.4,25.8 18,33.5 4.6,25.8 4.6,10.2"
+                    stroke="var(--ide-accent)"
+                    strokeWidth="1.4"
+                    strokeDasharray="10 5"
+                  />
+                </svg>
+                <svg className={styles.liveOrbInner} viewBox="0 0 36 36" width={34} height={34} fill="none">
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r="9.5"
+                    stroke="var(--ide-gold)"
+                    strokeWidth="1.5"
+                    strokeDasharray="18 14"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span className={styles.liveOrbCore} />
+              </div>
+
+              <div className={styles.liveTheaterMeta}>
+                <div className={styles.liveTheaterTitleRow}>
+                  <strong className={styles.liveTheaterTitle}>
+                    {liveStep?.label ?? '正在启动 21 阶实证调研引擎'}
+                  </strong>
+                  <span className={styles.liveTheaterTimer}>
+                    {formatSeconds(liveNowMs || liveStep?.elapsedMs)}
+                  </span>
+                </div>
+                <p className={styles.liveTheaterDetail}>
+                  {liveStep?.detail ?? '解析工作区上下文、准备四阶质控与计量流水线…'}
+                </p>
+              </div>
+            </div>
+
+            <div className={styles.liveProgressTrack} aria-hidden="true">
+              <div
+                className={styles.liveProgressFill}
+                style={{ width: `${liveProgressPct}%` }}
+              />
+            </div>
+
+            <div className={styles.liveStagePills} aria-hidden="true">
+              {EXECUTION_STAGES.map((stage, idx) => {
+                const num = idx + 1;
+                const current = Math.max(1, Math.min(5, liveStep?.stepIndex ?? 1));
+                const done = num < current || (num === current && liveStep?.status === 'done');
+                const active = num === current && liveStep?.status !== 'done';
+                return (
+                  <span
+                    key={stage.idx}
+                    className={`${styles.liveStagePill} ${done ? styles.liveStagePillDone : ''} ${active ? styles.liveStagePillActive : ''}`}
+                  >
+                    <span>{done ? '✓' : stage.idx}</span>
+                    <span>{stage.label}</span>
+                  </span>
+                );
+              })}
+            </div>
+
+            {liveSteps.length > 0 && (
+              <ul className={styles.liveStepFeed}>
+                {liveSteps.map(step => (
+                  <li
+                    key={`${step.stepIndex}-${step.status}`}
+                    className={`${styles.liveStepItem} ${step.status === 'done' ? styles.liveStepDone : styles.liveStepRunning}`}
+                  >
+                    <span className={styles.liveStepBadge} aria-hidden="true">
+                      {step.status === 'done' ? '✓' : '●'}
+                    </span>
+                    <span className={styles.liveStepBody}>
+                      <span className={styles.liveStepLabel}>
+                        {step.stepIndex}/{step.totalSteps} · {step.label}
+                      </span>
+                      <span className={styles.liveStepDetail}>{step.detail}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         )}
         <div ref={streamEndRef} />
       </div>
@@ -712,7 +895,68 @@ export default function IdeAgentPane({
           </div>
         )}
 
-        <div className={`${styles.composerBox} ${dropActive ? styles.composerDropActive : ''}`}>
+        <div
+          className={`${styles.composerBox} ${dropActive ? styles.composerDropActive : ''} ${running ? styles.composerRunning : ''}`}
+        >
+          <div className={styles.composerTelemetryBar} data-testid="ide-composer-telemetry">
+            <button
+              type="button"
+              className={styles.composerCtxPill}
+              title="点击将当前文件或数据引用插入输入框"
+              onClick={() => {
+                const token = datasetName
+                  ? `@${datasetName.replace(/\s+/g, '')} `
+                  : activeTabTitle
+                    ? `@${activeTabTitle} `
+                    : '@全流程成稿 ';
+                setDraft(prev => (prev.includes(token.trim()) ? prev : `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token}`));
+                composerRef.current?.focus();
+              }}
+            >
+              <Icon
+                name={datasetName ? 'dataset' : activeTabTitle ? 'editorial' : 'prism'}
+                size={12}
+                variant="duotone"
+              />
+              <span className={styles.composerCtxText}>
+                {datasetName
+                  ? `${datasetName} · n=${sampleRowsCount}`
+                  : activeTabTitle
+                    ? `${activeTabTitle}${activeSectionTitle ? ` · ${activeSectionTitle}` : ''}`
+                    : '未载入数据 · 支持拖入 CSV / 零数据定调'}
+              </span>
+            </button>
+
+            <div className={styles.composerVitalsGroup}>
+              {modelsCount > 0 ? (
+                <span className={styles.composerVitalTag} title={`已登记 ${modelsCount} 项计量模型与 ${chartsCount} 幅矢量图`}>
+                  <span>{modelsCount} 模型</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{chartsCount} 图</span>
+                  {lockedSectionCount > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>锁 {lockedSectionCount} 节</span>
+                    </>
+                  )}
+                </span>
+              ) : (
+                <span
+                  className={`${styles.composerEngineStatus} ${executionMode === 'deep-llm' ? styles.composerEngineDeep : ''}`}
+                >
+                  <span className={styles.composerEngineDot} aria-hidden="true" />
+                  <span>
+                    {executionMode === 'deep-llm'
+                      ? isSignedIn
+                        ? 'DeepSeek 并发深扩'
+                        : '深度模式 · 需登录'
+                      : '本地 21 阶 · 0 积分'}
+                  </span>
+                </span>
+              )}
+            </div>
+          </div>
+
           {(attachments.length > 0 || dropActive) && (
             <div className={styles.composerAttachments}>
               <ComposerAttachmentBar
@@ -728,7 +972,7 @@ export default function IdeAgentPane({
             ref={composerRef}
             className={styles.composerInput}
             aria-label="向研究助手输入研究指令"
-            placeholder="输入 @ 调用能力或引用文件/章节，拖入 .csv、图片或资料库卡片开始…"
+            placeholder="输入研究课题或 @ 调用能力，拖入 .csv 问卷、配图或资料库卡片即刻启动…"
             value={draft}
             onChange={e => {
               setDraft(e.target.value);
@@ -742,7 +986,7 @@ export default function IdeAgentPane({
             <div className={styles.composerHints}>
               <button
                 type="button"
-                className={styles.iconBtn}
+                className={styles.composerActionPill}
                 title="插入 @ 快捷能力或文件引用"
                 onClick={() => {
                   setDraft(prev => (prev.endsWith(' ') || !prev ? `${prev}@` : `${prev} @`));
@@ -750,15 +994,17 @@ export default function IdeAgentPane({
                   composerRef.current?.focus();
                 }}
               >
-                @ 引用
+                <Icon name="spark-gold" size={12} variant="duotone" />
+                <span>引用</span>
               </button>
               <button
                 type="button"
-                className={styles.iconBtn}
+                className={styles.composerActionPill}
                 title="附加本地 CSV、图片或 JSON 文件"
                 onClick={() => fileInputRef.current?.click()}
               >
-                ＋ 文件
+                <Icon name="folder-sync" size={12} variant="duotone" />
+                <span>文件</span>
               </button>
             </div>
 
@@ -769,38 +1015,53 @@ export default function IdeAgentPane({
                     type="button"
                     aria-pressed={executionMode === 'fast-rich'}
                     className={`${styles.modeToggleBtn} ${executionMode === 'fast-rich' ? styles.modeToggleBtnActive : ''}`}
-                    title="极速满血模式：秒出 15 阶实证统计、矢量图表与规范底稿"
+                    title="极速满血模式：约 1 秒直出 21 阶实证统计、14 幅矢量图表与规范底稿（0 积分）"
                     onClick={() => onToggleExecutionMode('fast-rich')}
                   >
-                    极速
+                    <Icon name="modeling" size={12} variant="duotone" />
+                    <span>极速</span>
                   </button>
                   <button
                     type="button"
                     aria-pressed={executionMode === 'deep-llm'}
                     className={`${styles.modeToggleBtn} ${executionMode === 'deep-llm' ? styles.modeToggleBtnDeepActive : ''}`}
-                    title="深度学术模式：先算 15 阶统计图表，再并发执行锁数字分章学术深扩"
+                    title="深度学术模式：先算 21 阶统计锁定数字，再并发执行 8 章节学术深扩与双语文献核验"
                     onClick={() => onToggleExecutionMode('deep-llm')}
                   >
-                    深度
+                    <Icon name="prism" size={12} variant="duotone" />
+                    <span>深度</span>
                   </button>
                 </div>
               )}
 
               {running ? (
-                <button type="button" className={styles.btnSecondary} onClick={onStopRun}>
-                  停止
+                <button type="button" className={styles.btnStopLive} onClick={onStopRun}>
+                  <span className={styles.stopSquare} aria-hidden="true" />
+                  <span>停止</span>
                 </button>
               ) : (
                 <button
                   type="button"
-                  className={styles.btnPrimary}
+                  className={styles.btnSendLive}
                   disabled={!draft.trim() && attachments.length === 0}
                   onClick={handleSubmit}
                 >
-                  发送
+                  <span>发送</span>
+                  <Icon name="arrow-up-right" size={13} variant="outline" />
                 </button>
               )}
             </div>
+          </div>
+
+          <div className={styles.composerCapabilityStrip}>
+            <span className={styles.composerCapDesc}>
+              {running
+                ? `正在运行：${liveStep?.label ?? '初始化研究编排'} (${formatSeconds(liveNowMs || liveStep?.elapsedMs)})`
+                : executionMode === 'deep-llm'
+                  ? '深度：21 阶锁数字 + 8 章节并发学术深扩与双语文献核验'
+                  : '极速：本地 21 阶计量 · 14 幅原生矢量图 · 18 张三线表 · 0 积分'}
+            </span>
+            <span className={styles.composerShortcutHint}>Enter ↵</span>
           </div>
         </div>
       </div>

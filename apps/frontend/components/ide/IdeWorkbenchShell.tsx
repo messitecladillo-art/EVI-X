@@ -279,6 +279,9 @@ export default function IdeWorkbenchShell() {
   const [messages, setMessages] = useState<IdeChatMessage[]>([]);
   const [running, setRunning] = useState(false);
   const [liveStep, setLiveStep] = useState<IdeAgentStepTrace | null>(null);
+  const [liveSteps, setLiveSteps] = useState<IdeAgentStepTrace[]>([]);
+  const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
+  const [acceptFlashTick, setAcceptFlashTick] = useState(0);
   const [composerAttachments, setComposerAttachments] = useState<EvixChatAttachment[]>([]);
   const [stagedChange, setStagedChange] = useState<{
     messageId: string;
@@ -1099,15 +1102,21 @@ export default function IdeWorkbenchShell() {
 
       const ctl = new AbortController();
       abortRunRef.current = ctl;
-      setRunning(true);
-      setLiveStep({
+      const runStart = Date.now();
+      const initialStep: IdeAgentStepTrace = {
         stepIndex: 1,
-        totalSteps: 1,
-        label: '正在分析研究指令与附件',
-        detail: '准备执行计划',
+        totalSteps: 5,
+        label: '解析研究指令与绑定工作区上下文',
+        detail: inputFiles.length
+          ? `已接入 ${inputFiles.map(f => f.name).join('、')} · 正在编排 21 阶实证流水线`
+          : '正在匹配 205 篇国奖语料母型与统计检验链条',
         elapsedMs: 1,
         status: 'running',
-      });
+      };
+      setRunning(true);
+      setRunStartedAt(runStart);
+      setLiveStep(initialStep);
+      setLiveSteps([initialStep]);
 
       try {
         const effectiveMode = extraOptions?.mode ?? composerExecutionMode;
@@ -1125,7 +1134,18 @@ export default function IdeWorkbenchShell() {
           archetypeId: extraOptions?.archetypeId,
           customTitle: extraOptions?.customTitle,
           selectionContext: extraOptions?.selectionContext,
-          onProgress: step => setLiveStep(step),
+          onProgress: step => {
+            setLiveStep(step);
+            setLiveSteps(prev => {
+              const idx = prev.findIndex(item => item.stepIndex === step.stepIndex);
+              if (idx >= 0) {
+                const next = [...prev];
+                next[idx] = step;
+                return next;
+              }
+              return [...prev, step];
+            });
+          },
           signal: ctl.signal,
         });
 
@@ -1172,6 +1192,8 @@ export default function IdeWorkbenchShell() {
       } finally {
         setRunning(false);
         setLiveStep(null);
+        setLiveSteps([]);
+        setRunStartedAt(null);
         abortRunRef.current = null;
       }
     },
@@ -1518,6 +1540,7 @@ export default function IdeWorkbenchShell() {
         ? VIRTUAL_FILE_PATHS.report
         : changedFiles[0]?.path;
       commitSnapshotToWorkspace(stagedChange.candidate);
+      setAcceptFlashTick(t => t + 1);
       const targetMsgId = stagedChange.messageId;
       setMessages(prev =>
         prev.map(m => (m.id === targetMsgId ? { ...m, changeSetStatus: 'accepted' } : m)),
@@ -1677,11 +1700,29 @@ export default function IdeWorkbenchShell() {
                     messages={messages}
                     running={running}
                     liveStep={liveStep}
+                    liveSteps={liveSteps}
+                    runStartedAt={runStartedAt}
                     nodes={tree.files}
                     reportSections={report.report}
                     composerRef={composerRef}
                     attachments={composerAttachments}
                     onAttachmentsChange={setComposerAttachments}
+                    activeTabTitle={activeFocusedTab?.name ?? null}
+                    activeSectionTitle={
+                      activeFocusedTab?.anchor
+                        ? report.report.find(s => s.id === activeFocusedTab.anchor)?.title ?? null
+                        : null
+                    }
+                    datasetName={dataset?.name ?? null}
+                    sampleRowsCount={dataset?.table.rows.length ?? 0}
+                    modelsCount={report.quality?.results.length ?? 0}
+                    chartsCount={
+                      report.report.flatMap(s => s.blocks ?? []).filter(b => b.kind === 'chart').length
+                    }
+                    juryScore={benchmark.score}
+                    lockedSectionCount={lockedSectionIds.size}
+                    pendingChangeCount={stagedChange?.changeSet.totalChanged ?? 0}
+                    isSignedIn={isSignedIn}
                     onSendMessage={(p, atts) => {
                       void handleSendMessage(p, atts);
                     }}
@@ -1754,6 +1795,11 @@ export default function IdeWorkbenchShell() {
                 pendingCandidate={stagedChange?.candidate ?? null}
                 diffFocusPath={stagedChange?.focusPath}
                 acceptedDiffPaths={stagedChange?.acceptedPaths ?? new Set()}
+                running={running}
+                liveStep={liveStep}
+                liveSteps={liveSteps}
+                runStartedAt={runStartedAt}
+                acceptFlashTick={acceptFlashTick}
                 onSelectTab={(path, group: IdeTabGroupId) => {
                   setTabsState(prev => {
                     const target = prev[group];

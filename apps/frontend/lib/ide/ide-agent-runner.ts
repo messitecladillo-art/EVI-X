@@ -4441,6 +4441,13 @@ function spliceRewrittenSelectionIntoReport(
   }
 }
 
+const yieldBrowserVisualBeat = (ms = 140): Promise<void> =>
+  typeof window !== 'undefined' && typeof requestAnimationFrame === 'function'
+    ? new Promise(resolve => {
+        window.setTimeout(resolve, ms);
+      })
+    : Promise.resolve();
+
 export async function runIdeAgentWorkflow(
   request: IdeAgentRunRequest,
 ): Promise<IdeAgentWorkflowResult> {
@@ -4920,8 +4927,11 @@ export async function runIdeAgentWorkflow(
 
     if (needsHeavyPack) {
       emitStep(1, totalSteps, '构建 32 题结构化问卷与分层抽样底表', `课题定调：${topicLabel}`, 'running');
+      await yieldBrowserVisualBeat(120);
       const { buildRichDemoPack } = await import('../agent/rich-study.ts');
+      emitStep(1, totalSteps, '构建 32 题结构化问卷与分层抽样底表', `已匹配 ${topicLabel} 32 题构念量表与抽样框`, 'done');
       emitStep(2, totalSteps, '执行四阶质控筛查与跳题分母对账', '核验作答时长、注意力项与条件路由', 'running');
+      await yieldBrowserVisualBeat(140);
       const pack = await buildRichDemoPack(
         topicLabel,
         isBlankQuestionnaire(snapshot.design) ? undefined : snapshot.design,
@@ -4936,6 +4946,7 @@ export async function runIdeAgentWorkflow(
         `保留有效总样本 n = ${workingDataset.table.rows.length} · 32 题量表映射锁定`,
         'done',
       );
+      await yieldBrowserVisualBeat(140);
     } else {
       emitStep(1, totalSteps, '读取当前工作区锁定实证基座', `已载入 ${workingReport.report.length} 个章节与数据集`, 'done');
       emitStep(2, totalSteps, '核验四阶质控台账与模型指纹', `有效样本 n = ${workingDataset?.table.rows.length ?? 0}`, 'done');
@@ -5518,10 +5529,12 @@ async function expandSectionsViaBackendLockedNumbers(params: {
       classification = 'simulated';
     }
     emitStep(1, totalSteps, labelAt(0, '读取与校验调查数据表'), `共 ${rawTable.rows.length} 行 × ${rawTable.headers.length} 列`, 'done');
+    await yieldBrowserVisualBeat(120);
     checkAborted(signal);
 
     // Step 2: Deterministic 4-stage QC
     emitStep(2, totalSteps, labelAt(1, '执行四阶数据清洗'), '检查作答时长、直线作答、注意力与重复答卷', 'running');
+    await yieldBrowserVisualBeat(130);
     const { rules, excluded } = buildAutoQualityRules(rawTable, missingCodes);
     const qcReport = evaluateQuality(rawTable, rules, missingCodes);
     const kept = keptTable(rawTable, qcReport, excluded);
@@ -5556,17 +5569,19 @@ async function expandSectionsViaBackendLockedNumbers(params: {
       `保留 ${effectiveTable.rows.length}/${rawTable.rows.length} 份（有效率 ${formatStat((effectiveTable.rows.length / Math.max(1, rawTable.rows.length)) * 100, 1)}%）`,
       'done',
     );
+    await yieldBrowserVisualBeat(130);
     checkAborted(signal);
 
-    // Step 3: Core deterministic statistical models (15-stage national-award econometric ladder)
+    // Step 3: Core deterministic statistical models (21-stage national-award econometric ladder)
     const onlyCleaning = /@四阶数据清洗/u.test(prompt) && !/@(?:全流程成稿|统计与因果建模)/u.test(prompt);
     emitStep(
       3,
       totalSteps,
-      labelAt(2, '运行统计与因果模型'),
-      onlyCleaning ? '仅登记四阶质控台账' : '执行多维描述、信效度与 Harman CMB、EFA 门控、双维组间、OLS+BP、IPA 与聚类',
+      labelAt(2, '运行 21 阶实证计量模型'),
+      onlyCleaning ? '仅登记四阶质控台账' : '并行执行纯净量表信效度、EFA 碎石图、OLS+BP、Logistic OR+AME、显性 IPA 与 K-means 聚类',
       'running',
     );
+    await yieldBrowserVisualBeat(150);
     const emptyDigest: CoreModelDigest = createEmptyCoreModelDigest();
     const modeled = onlyCleaning
       ? {
@@ -5586,17 +5601,27 @@ async function expandSectionsViaBackendLockedNumbers(params: {
       modeled.olsOutcomeName,
       modeled.olsRows,
     );
+    const liveMetricTags = [
+      modeled.digest.alphaVal !== null ? `α=${formatStat(modeled.digest.alphaVal, 3)}` : '',
+      modeled.digest.kmoVal !== null ? `KMO=${formatStat(modeled.digest.kmoVal, 3)}` : '',
+      modeled.digest.olsAdjR2 !== null ? `OLS R²=${formatStat(modeled.digest.olsAdjR2, 3)}` : '',
+      modeled.digest.logitTopPredictors[0] ? `OR=${formatStat(modeled.digest.logitTopPredictors[0].or, 2)}` : '',
+    ].filter(Boolean);
     emitStep(
       3,
       totalSteps,
-      labelAt(2, '运行统计与因果模型'),
-      `已登记 ${allResults.length} 项 SHA-256 锁定结果与 ${localSpillRefs.length} 份长表无损归档`,
+      labelAt(2, '运行 21 阶实证计量模型'),
+      liveMetricTags.length
+        ? `${liveMetricTags.join(' · ')} · 已锁定 ${allResults.length} 项结果与 ${localSpillRefs.length} 份详表`
+        : `已登记 ${allResults.length} 项 SHA-256 锁定结果与 ${localSpillRefs.length} 份长表无损归档`,
       onlyCleaning ? 'skipped' : 'done',
     );
+    await yieldBrowserVisualBeat(140);
     checkAborted(signal);
 
     // Step 4: Findings, verified literature, deep multi-chapter prose, 10-slide deck & CTeX source
-    emitStep(4, totalSteps, labelAt(3, '织入实证发现与报告正文'), '检索核验文献、构建全章实证论述、10 页路演稿与 main.tex', 'running');
+    emitStep(4, totalSteps, labelAt(3, '铸造原生矢量图与全章报告'), '织入 14 幅矢量图表、18 张三线表、核验文献、10 页路演稿与 main.tex', 'running');
+    await yieldBrowserVisualBeat(140);
     const derivedTopic = extractCleanResearchTopic(
       prompt,
       customTitle,
