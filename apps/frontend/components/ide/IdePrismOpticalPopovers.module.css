@@ -656,6 +656,66 @@
   cursor: pointer;
 }
 
+.verifyMetricsBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 10.5px;
+  font-family: var(--ide-mono);
+  color: var(--ide-text-muted);
+}
+
+.vialCacheFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--ide-border);
+  font-size: 10.5px;
+  color: var(--ide-text-muted);
+}
+
+.vialCacheBtn {
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg-subtle);
+  color: var(--ide-text-soft);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--ide-ease),
+    color var(--motion-fast) var(--ide-ease);
+}
+
+.vialCacheBtn:hover {
+  border-color: var(--ide-accent);
+  color: var(--ide-accent);
+}
+
+.openDockCta {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ide-accent) 42%, var(--ide-border));
+  background: var(--ide-accent-soft);
+  color: var(--ide-accent);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--ide-ease),
+    border-color var(--motion-fast) var(--ide-ease),
+    transform var(--motion-fast) var(--ide-ease);
+}
+
+.openDockCta:hover {
+  border-color: var(--ide-accent);
+  transform: translateY(-1px);
+}
+
 @media (max-width: 640px) {
   .vialPopover {
     grid-template-columns: 1fr;

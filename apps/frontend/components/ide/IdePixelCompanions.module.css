@@ -1,0 +1,135 @@
+.rail {
+  position: absolute;
+  top: -20px;
+  right: 16px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.railStacked {
+  top: auto;
+  bottom: calc(100% - 3px);
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.railRainbow::after {
+  content: '';
+  position: absolute;
+  left: -8px;
+  right: -8px;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f43f5e, #f59e0b, #10b981, #3b82f6, #8b5cf6);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.rowWrap {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.towerWrap {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 0;
+}
+
+.towerWrap .petBtn + .petBtn {
+  margin-bottom: -4px;
+}
+
+.petBtn {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  line-height: 0;
+  cursor: pointer;
+  filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.28));
+  transition: transform var(--motion-fast) var(--ide-ease), filter var(--motion-fast) var(--ide-ease);
+}
+
+.petBtn:hover {
+  transform: translateY(-3px) scale(1.06);
+  filter: drop-shadow(0 5px 10px color-mix(in srgb, var(--ide-accent) 42%, transparent));
+}
+
+.petHop {
+  transform: translateY(-7px) scale(1.08);
+}
+
+.petTyping {
+  transform: translateY(-2.5px);
+}
+
+.petBusy {
+  animation: companionBob 1.3s ease-in-out infinite;
+}
+
+@keyframes companionBob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.bubble {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+  color: var(--ide-text);
+  background: var(--ide-prism-glass-bg, var(--ide-surface));
+  border: 1px solid var(--ide-prism-glass-border, var(--ide-border-strong));
+  box-shadow: var(--ide-shadow-sm);
+  backdrop-filter: blur(12px);
+  margin-bottom: 4px;
+  animation: bubblePop var(--motion-fast) var(--ide-ease) both;
+}
+
+@keyframes bubblePop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .petBusy,
+  .bubble {
+    animation: none;
+  }
+
+  .petBtn {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .bubble {
+    border: 1px solid ButtonText;
+    background: Canvas;
+    color: CanvasText;
+    backdrop-filter: none;
+  }
+
+  .railRainbow::after {
+    display: none;
+  }
+}

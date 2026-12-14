@@ -1,9 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
 import type { EditorContent } from '@/lib/editor-model';
 import type { ResultSnapshot } from '@/lib/research-quality';
 import styles from './IdeModelsLedgerTab.module.css';
+
+const IdePeriodicModelsTable = dynamic(() => import('./IdePeriodicModelsTable'), {
+  ssr: false,
+});
 
 type CategoryId = 'all' | 'qc' | 'desc' | 'psych' | 'model' | 'diag' | 'nlp';
 
@@ -103,19 +108,34 @@ function defaultChartColumn(r: ResultSnapshot): number {
 type Props = {
   report: EditorContent;
   analysisStudio: ReactNode;
+  initialResultId?: string | null;
   onJumpToSection?: (sectionId: string) => void;
+  onDispatchPrompt?: (prompt: string) => void;
 };
 
-export default function IdeModelsLedgerTab({ report, analysisStudio, onJumpToSection }: Props) {
+export default function IdeModelsLedgerTab({
+  report,
+  analysisStudio,
+  initialResultId = null,
+  onJumpToSection,
+  onDispatchPrompt,
+}: Props) {
   const results = useMemo(() => report.quality?.results ?? [], [report.quality?.results]);
-  const [subView, setSubView] = useState<'ledger' | 'studio'>(() =>
-    results.length > 0 ? 'ledger' : 'studio',
+  const [subView, setSubView] = useState<'ledger' | 'periodic' | 'studio'>(() =>
+    results.length > 0 ? 'ledger' : 'periodic',
   );
   const [cat, setCat] = useState<CategoryId>('all');
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState<string>('');
+  const [selectedId, setSelectedId] = useState<string>(() => initialResultId ?? '');
   const [svgDataUrl, setSvgDataUrl] = useState<string | null>(null);
   const [svgLoading, setSvgLoading] = useState(false);
+
+  useEffect(() => {
+    if (initialResultId) {
+      setSelectedId(initialResultId);
+      setSubView('ledger');
+    }
+  }, [initialResultId]);
 
   // Map each resultId to the report section that embeds it
   const sectionByResultId = useMemo(() => {
@@ -147,7 +167,7 @@ export default function IdeModelsLedgerTab({ report, analysisStudio, onJumpToSec
     return filtered.find(r => r.id === selectedId) ?? filtered[0];
   }, [filtered, selectedId]);
 
-  const effectiveView = results.length === 0 ? 'studio' : subView;
+  const effectiveView = results.length === 0 && subView === 'ledger' ? 'periodic' : subView;
 
   useEffect(() => {
     let cancelled = false;
@@ -234,6 +254,16 @@ export default function IdeModelsLedgerTab({ report, analysisStudio, onJumpToSec
           <button
             type="button"
             role="tab"
+            data-testid="models-tab-periodic"
+            aria-selected={effectiveView === 'periodic'}
+            className={effectiveView === 'periodic' ? styles.modeBtnActive : styles.modeBtn}
+            onClick={() => setSubView('periodic')}
+          >
+            31 阶周期表
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={effectiveView === 'studio'}
             className={effectiveView === 'studio' ? styles.modeBtnActive : styles.modeBtn}
             onClick={() => setSubView('studio')}
@@ -245,6 +275,17 @@ export default function IdeModelsLedgerTab({ report, analysisStudio, onJumpToSec
 
       {effectiveView === 'studio' ? (
         <div className={styles.studioHost}>{analysisStudio}</div>
+      ) : effectiveView === 'periodic' ? (
+        <div className={styles.studioHost}>
+          <IdePeriodicModelsTable
+            results={results}
+            onInspectModel={id => {
+              setSelectedId(id);
+              setSubView('ledger');
+            }}
+            onDispatchPrompt={onDispatchPrompt}
+          />
+        </div>
       ) : (
         <div className={styles.deck}>
           <aside className={styles.rail} aria-label="已锁定统计模型清单">

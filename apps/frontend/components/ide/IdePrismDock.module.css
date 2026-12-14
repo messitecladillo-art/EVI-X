@@ -1,0 +1,625 @@
+.dock {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 28px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  background: var(--ide-prism-glass-bg, var(--ide-surface));
+  border-left: 1px solid var(--ide-prism-glass-border, var(--ide-border-strong));
+  backdrop-filter: blur(26px) saturate(148%);
+  box-shadow:
+    -18px 0 42px rgba(15, 23, 42, 0.16),
+    inset 1px 0 0 var(--ide-prism-specular, rgba(255, 255, 255, 0.55));
+  color: var(--ide-text);
+  animation: prismDockSlideIn var(--motion-ui) var(--ide-ease) both;
+}
+
+@keyframes prismDockSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.resizeEdge {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 3;
+}
+
+.resizeEdge:hover {
+  background: color-mix(in srgb, var(--ide-accent) 45%, transparent);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 16px 11px;
+  border-bottom: 1px solid var(--ide-border);
+}
+
+.brandGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.prismGem {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ide-accent);
+  background: var(--ide-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--ide-accent) 28%, transparent);
+  flex-shrink: 0;
+}
+
+.title {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 750;
+  color: var(--ide-text);
+}
+
+.sub {
+  display: block;
+  font-size: 10.5px;
+  color: var(--ide-text-muted);
+  margin-top: 2px;
+}
+
+.closeBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg-subtle);
+  color: var(--ide-text-soft);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease);
+}
+
+.closeBtn:hover {
+  border-color: var(--ide-accent);
+  color: var(--ide-text);
+}
+
+.tabBar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ide-border);
+  background: color-mix(in srgb, var(--ide-bg-subtle) 65%, transparent);
+}
+
+.tabBtn,
+.tabBtnActive {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ide-text-soft);
+  transition:
+    background var(--motion-fast) var(--ide-ease),
+    color var(--motion-fast) var(--ide-ease),
+    border-color var(--motion-fast) var(--ide-ease);
+}
+
+.tabBtn:hover {
+  background: var(--ide-surface);
+  color: var(--ide-text);
+}
+
+.tabBtnActive {
+  background: var(--ide-surface);
+  border-color: color-mix(in srgb, var(--ide-accent) 42%, var(--ide-border));
+  color: var(--ide-accent);
+  font-weight: 700;
+  box-shadow: var(--ide-shadow-sm);
+}
+
+.tabKey {
+  font-size: 9.5px;
+  font-family: var(--ide-mono);
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--ide-bg-subtle);
+  color: var(--ide-text-muted);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 14px 20px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  padding: 12px 13px;
+  border-radius: 13px;
+  border: 1px solid var(--ide-border);
+  background: color-mix(in srgb, var(--ide-surface) 88%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sectionLabel {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ide-text-soft);
+}
+
+.paletteGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.paletteCard,
+.paletteCardActive {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 11px;
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg-subtle);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--ide-ease),
+    box-shadow var(--motion-fast) var(--ide-ease),
+    transform var(--motion-fast) var(--ide-ease);
+}
+
+.paletteCard:hover {
+  border-color: var(--ide-border-strong);
+  transform: translateY(-1px);
+}
+
+.paletteCardActive {
+  border-color: var(--ide-accent);
+  box-shadow: 0 0 0 1px var(--ide-accent);
+  background: var(--ide-surface);
+}
+
+.paletteMini {
+  height: 36px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid var(--ide-border);
+  display: flex;
+}
+
+.paletteMini span {
+  position: relative;
+  display: block;
+  height: 100%;
+}
+
+.paletteMini em {
+  position: absolute;
+  inset: 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(128, 128, 128, 0.22);
+}
+
+.paletteMeta strong {
+  display: block;
+  font-size: 12px;
+  color: var(--ide-text);
+}
+
+.paletteMeta span {
+  display: block;
+  font-size: 10px;
+  color: var(--ide-text-muted);
+  margin-top: 2px;
+}
+
+.accentRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pill,
+.pillActive {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg-subtle);
+  color: var(--ide-text-soft);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ide-ease), background var(--motion-fast) var(--ide-ease);
+}
+
+.pill:hover {
+  border-color: var(--ide-border-strong);
+  color: var(--ide-text);
+}
+
+.pillActive {
+  border-color: var(--ide-accent);
+  background: var(--ide-accent-soft);
+  color: var(--ide-accent);
+  font-weight: 700;
+}
+
+.pill i,
+.pillActive i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.subDivider {
+  height: 1px;
+  background: var(--ide-border);
+}
+
+.segmentRow {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.segBtn,
+.segActive {
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg-subtle);
+  color: var(--ide-text-soft);
+  transition: border-color var(--motion-fast) var(--ide-ease), background var(--motion-fast) var(--ide-ease);
+}
+
+.segActive {
+  border-color: var(--ide-accent);
+  background: var(--ide-accent-soft);
+  color: var(--ide-accent);
+  font-weight: 700;
+}
+
+.sliderHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--ide-text-soft);
+}
+
+.monoVal {
+  font-family: var(--ide-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ide-accent);
+}
+
+.sliderBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rangeInput {
+  width: 100%;
+  accent-color: var(--ide-accent);
+  cursor: pointer;
+}
+
+.toggleList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.toggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg-subtle);
+  font-size: 12px;
+  color: var(--ide-text);
+  cursor: pointer;
+}
+
+.toggleRow input {
+  accent-color: var(--ide-accent);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.rowHint {
+  display: block;
+  font-size: 10.5px;
+  color: var(--ide-text-muted);
+  margin-top: 2px;
+}
+
+.wallpaperGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wpCard,
+.wpCardActive {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px;
+  border-radius: 10px;
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg-subtle);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ide-ease), transform var(--motion-fast) var(--ide-ease);
+}
+
+.wpCard:hover {
+  transform: translateY(-1px);
+  border-color: var(--ide-border-strong);
+}
+
+.wpCardActive {
+  border-color: var(--ide-accent);
+  box-shadow: 0 0 0 1px var(--ide-accent);
+  background: var(--ide-surface);
+}
+
+.wpSwatch {
+  display: block;
+  height: 40px;
+  border-radius: 6px;
+  border: 1px solid rgba(128, 128, 128, 0.2);
+}
+
+.wpCard strong,
+.wpCardActive strong {
+  font-size: 11.5px;
+  color: var(--ide-text);
+}
+
+.wpCard span,
+.wpCardActive span {
+  font-size: 10px;
+  color: var(--ide-text-muted);
+  line-height: 1.35;
+}
+
+.uploadRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.actionBtn,
+.ghostBtn {
+  padding: 6px 11px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--ide-ease),
+    border-color var(--motion-fast) var(--ide-ease);
+}
+
+.actionBtn {
+  border: 1px solid var(--ide-accent);
+  background: var(--ide-accent);
+  color: #ffffff;
+}
+
+.actionBtn:hover {
+  filter: brightness(1.06);
+}
+
+.ghostBtn {
+  border: 1px solid var(--ide-border-strong);
+  background: var(--ide-bg-subtle);
+  color: var(--ide-text);
+}
+
+.ghostBtn:hover {
+  border-color: var(--ide-accent);
+  color: var(--ide-accent);
+}
+
+.companionList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.petCard,
+.petCardActive {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg-subtle);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ide-ease), background var(--motion-fast) var(--ide-ease);
+}
+
+.petCardActive {
+  border-color: var(--ide-accent);
+  background: color-mix(in srgb, var(--ide-accent-soft) 52%, var(--ide-surface));
+}
+
+.petCard strong,
+.petCardActive strong {
+  font-size: 12.5px;
+  color: var(--ide-text);
+}
+
+.petRole {
+  margin-left: 6px;
+  font-size: 10.5px;
+  color: var(--ide-accent);
+}
+
+.petTag {
+  margin: 3px 0 0;
+  font-size: 10.5px;
+  color: var(--ide-text-muted);
+}
+
+.petCheck {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--ide-surface);
+  border: 1px solid var(--ide-border);
+  color: var(--ide-text-soft);
+}
+
+.petCardActive .petCheck {
+  background: var(--ide-accent);
+  border-color: var(--ide-accent);
+  color: #ffffff;
+}
+
+.hotkeyList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hotkeyList div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--ide-text-soft);
+}
+
+.hotkeyList kbd {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-family: var(--ide-mono);
+  background: var(--ide-bg-subtle);
+  border: 1px solid var(--ide-border);
+  color: var(--ide-text);
+}
+
+.importBox {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.importTextarea {
+  width: 100%;
+  padding: 8px;
+  border-radius: 9px;
+  border: 1px solid var(--ide-border-strong);
+  background: var(--ide-bg-subtle);
+  color: var(--ide-text);
+  font-family: var(--ide-mono);
+  font-size: 11px;
+  resize: vertical;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock {
+    animation: none;
+  }
+
+  .closeBtn,
+  .tabBtn,
+  .tabBtnActive,
+  .paletteCard,
+  .paletteCardActive,
+  .pill,
+  .pillActive,
+  .segBtn,
+  .segActive,
+  .wpCard,
+  .wpCardActive,
+  .actionBtn,
+  .ghostBtn,
+  .petCard,
+  .petCardActive {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dock,
+  .card,
+  .paletteCard,
+  .paletteCardActive,
+  .pill,
+  .pillActive,
+  .wpCard,
+  .wpCardActive,
+  .petCard,
+  .petCardActive,
+  .actionBtn,
+  .ghostBtn {
+    border: 1px solid ButtonText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  .tabBtnActive,
+  .paletteCardActive,
+  .pillActive,
+  .actionBtn {
+    border: 2px solid Highlight;
+    color: Highlight;
+  }
+}

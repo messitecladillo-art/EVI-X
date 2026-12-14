@@ -21,6 +21,10 @@ import {
 import { appendEvidenceAppendixSections } from '@/lib/evidence-appendices';
 import type { IdeAgentStepTrace } from '@/lib/ide/ide-agent-runner';
 import {
+  DEFAULT_PRISM_CONFIG,
+  type PrismOpticalConfig,
+} from '@/lib/ide/prism-appearance';
+import {
   type IdeProjectSnapshot,
   type VirtualFileKind,
   type WorkspaceChangeSet,
@@ -64,6 +68,9 @@ const IdeLibraryHubTab = dynamic(() => import('./IdeLibraryHubTab'), {
 const IdeModelsLedgerTab = dynamic(() => import('./IdeModelsLedgerTab'), {
   ssr: false,
   loading: () => <p role="status" className={styles.paneInnerPad}>正在载入已锁定实证模型台账…</p>,
+});
+const IdePrismRippleCanvas = dynamic(() => import('./IdePrismRippleCanvas'), {
+  ssr: false,
 });
 const IdeArtifactShelfTab = dynamic(() => import('./IdeArtifactShelfTab'), {
   ssr: false,
@@ -114,6 +121,7 @@ type Props = {
   onPaperSelectionAction: (selection: PaperSelectionAction) => void;
   onCatalogEvidenceJump: (targetAttr: 'xref' | 'cite', targetId: string) => void;
   onDeepExpandReport: () => void;
+  prismConfig?: PrismOpticalConfig;
 };
 
 function computeInlinePaperDiffs(
@@ -261,6 +269,7 @@ export default function IdeEditorCanvas({
   onPaperSelectionAction,
   onCatalogEvidenceJump,
   onDeepExpandReport,
+  prismConfig = DEFAULT_PRISM_CONFIG,
 }: Props) {
   const [reportViewMode, setReportViewMode] = useState<'paper' | 'studio' | 'paper-diff'>('paper');
   const [refSubMode, setRefSubMode] = useState<'bib' | 'diagnose'>('bib');
@@ -412,7 +421,7 @@ export default function IdeEditorCanvas({
         groupId === 'primary' &&
         Boolean(pendingCandidate?.report);
       return (
-        <div className={styles.paneInnerPad}>
+        <div className={`${styles.paneInnerPad} ${styles.reportPaperHost}`}>
           <ReportPaper
             content={showingOnPaperDiff && pendingCandidate ? pendingCandidate.report : report}
             activeSectionId={tab.anchor ?? null}
@@ -529,7 +538,7 @@ export default function IdeEditorCanvas({
 
     if (sharesStatefulPanelWithPrimary) {
       return (
-        <div className={styles.paneInnerPad}>
+        <div className={`${styles.paneInnerPad} ${styles.reportPaperHost}`}>
           <ReportPaper
             content={report}
             activeSectionId={tab.anchor ?? null}
@@ -544,7 +553,9 @@ export default function IdeEditorCanvas({
         <IdeModelsLedgerTab
           report={report}
           analysisStudio={panels.analysis}
+          initialResultId={tab.anchor ?? null}
           onJumpToSection={sectionId => onOpenSection(sectionId)}
+          onDispatchPrompt={onRunPrompt}
         />
       );
     }
@@ -606,6 +617,13 @@ export default function IdeEditorCanvas({
               }}
             />
 
+            <IdePrismRippleCanvas
+              palette={prismConfig.palette}
+              accent={prismConfig.accent}
+              intensity={prismConfig.auraIntensity}
+              enabled={prismConfig.rippleMatrix}
+              className={styles.prismRippleCanvas}
+            />
             <div className={styles.prismHorizonLayer} aria-hidden="true" />
             <div className={styles.welcomeStage}>
               <div className={styles.welcomeEyebrow}>

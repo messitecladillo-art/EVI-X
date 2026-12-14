@@ -23,6 +23,18 @@ import type { ReportSection } from '@/lib/editor-model';
 import type { IdeSpillDescriptor } from '@/lib/ide/browser-spill-store';
 import type { IdeAgentStepTrace, IdeHarnessTelemetry } from '@/lib/ide/ide-agent-runner';
 import { IDE_SKILLS, matchAtMentions, type AtMentionItem } from '@/lib/ide/ide-commands';
+import {
+  DEFAULT_PRISM_CONFIG,
+  PRISM_EFFORT_LEVELS,
+  answerBtwSideQuestion,
+  enhanceResearchPromptLocally,
+  loadSavedComposerDraft,
+  saveComposerDraft,
+  type BtwAnswer,
+  type PrismDockTabId,
+  type PrismEffortLevel,
+  type PrismOpticalConfig,
+} from '@/lib/ide/prism-appearance';
 import type { VirtualFileKind, VirtualFileNode, WorkspaceChangeSet } from '@/lib/ide/project-fs';
 import styles from './IdeWorkbench.module.css';
 
@@ -31,6 +43,12 @@ const ComposerAttachmentBar = dynamic(
   { ssr: false },
 );
 const IdeResearchBriefCard = dynamic(() => import('./IdeResearchBriefCard'), {
+  ssr: false,
+});
+const IdePixelCompanions = dynamic(() => import('./IdePixelCompanions'), {
+  ssr: false,
+});
+const IdeEffortOpticalSlider = dynamic(() => import('./IdeEffortOpticalSlider'), {
   ssr: false,
 });
 
@@ -100,6 +118,10 @@ type Props = {
   onToggleExecutionMode?: (next: 'fast-rich' | 'deep-llm') => void;
   focusChatMode?: boolean;
   onToggleFocusChat?: () => void;
+  estimatedPages?: number;
+  prismConfig?: PrismOpticalConfig;
+  onChangePrismConfig?: (next: PrismOpticalConfig) => void;
+  onOpenPrismDock?: (tab?: PrismDockTabId) => void;
   draftSeed?: { id: number; text: string } | null;
 };
 
@@ -226,6 +248,10 @@ export default function IdeAgentPane({
   onToggleExecutionMode,
   focusChatMode = false,
   onToggleFocusChat,
+  estimatedPages = 0,
+  prismConfig = DEFAULT_PRISM_CONFIG,
+  onChangePrismConfig,
+  onOpenPrismDock,
   draftSeed = null,
 }: Props) {
   const [draft, setDraft] = useState('');
@@ -234,9 +260,60 @@ export default function IdeAgentPane({
   const [mentionDismissed, setMentionDismissed] = useState(false);
   const [expandedChangeSets, setExpandedChangeSets] = useState<Record<string, boolean>>({});
   const [liveNowMs, setLiveNowMs] = useState(0);
+  const [typingTick, setTypingTick] = useState(0);
+  const [btwCard, setBtwCard] = useState<BtwAnswer | null>(null);
+  const [activeTurnIdx, setActiveTurnIdx] = useState(-1);
+  const [enhancedFlash, setEnhancedFlash] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamEndRef = useRef<HTMLDivElement>(null);
+  const turnRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const lastDraftSeedIdRef = useRef<number | null>(null);
+  const draftHydratedRef = useRef(false);
+
+  // Hydrate persisted composer draft once on mount (Draft Guard)
+  useEffect(() => {
+    if (draftHydratedRef.current) return;
+    draftHydratedRef.current = true;
+    if (prismConfig.draftGuardEnabled) {
+      const saved = loadSavedComposerDraft();
+      if (saved) setDraft(saved);
+    }
+  }, [prismConfig.draftGuardEnabled]);
+
+  useEffect(() => {
+    if (!prismConfig.draftGuardEnabled) return;
+    const timer = window.setTimeout(() => saveComposerDraft(draft), 260);
+    return () => window.clearTimeout(timer);
+  }, [draft, prismConfig.draftGuardEnabled]);
+
+  const userTurns = useMemo(
+    () => messages.filter(m => m.role === 'user'),
+    [messages],
+  );
+
+  const jumpToTurn = (index: number) => {
+    const target = userTurns[index];
+    if (!target) return;
+    setActiveTurnIdx(index);
+    turnRefs.current[target.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  // Global Alt+ArrowUp / Alt+ArrowDown turn navigation
+  useEffect(() => {
+    if (!prismConfig.outlineRailEnabled || userTurns.length < 2) return;
+    const onAltJump = (e: globalThis.KeyboardEvent) => {
+      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      const base = activeTurnIdx < 0 ? userTurns.length - 1 : activeTurnIdx;
+      const next =
+        e.key === 'ArrowUp'
+          ? Math.max(0, base - 1)
+          : Math.min(userTurns.length - 1, base + 1);
+      jumpToTurn(next);
+    };
+    window.addEventListener('keydown', onAltJump);
+    return () => window.removeEventListener('keydown', onAltJump);
+  }, [prismConfig.outlineRailEnabled, userTurns, activeTurnIdx]);
 
   useEffect(() => {
     if (!running || !runStartedAt) {
@@ -331,10 +408,42 @@ export default function IdeAgentPane({
   const handleSubmit = () => {
     const trimmed = draft.trim();
     if ((!trimmed && attachments.length === 0) || running) return;
+    // Ephemeral /btw side-question — answers in floating popover without polluting thread
+    if (/^\/btw(?:\s|$)/iu.test(trimmed)) {
+      setBtwCard(
+        answerBtwSideQuestion(trimmed, {
+          modelsCount,
+          estimatedPages,
+          juryScore,
+          sampleRows: sampleRowsCount,
+        }),
+      );
+      setDraft('');
+      setMentionDismissed(false);
+      return;
+    }
     onSendMessage(trimmed, attachments);
     setDraft('');
+    saveComposerDraft('');
     onAttachmentsChange([]);
     setMentionDismissed(false);
+  };
+
+  const handleEnhanceDraft = () => {
+    const next = enhanceResearchPromptLocally(draft, Boolean(datasetName));
+    if (!next) return;
+    setDraft(next);
+    setEnhancedFlash(true);
+    window.setTimeout(() => setEnhancedFlash(false), 900);
+    composerRef.current?.focus();
+  };
+
+  const handleEffortLevelChange = (nextLevel: PrismEffortLevel) => {
+    onChangePrismConfig?.({ ...prismConfig, effortLevel: nextLevel });
+    const spec = PRISM_EFFORT_LEVELS.find(item => item.id === nextLevel);
+    if (spec && onToggleExecutionMode) {
+      onToggleExecutionMode(spec.executionMode);
+    }
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -591,7 +700,13 @@ export default function IdeAgentPane({
           messages.map(msg => {
             if (msg.role === 'user') {
               return (
-                <div key={msg.id} className={styles.msgUser}>
+                <div
+                  key={msg.id}
+                  ref={el => {
+                    turnRefs.current[msg.id] = el;
+                  }}
+                  className={styles.msgUser}
+                >
                   {msg.attachments && msg.attachments.length > 0 && (
                     <div className={styles.msgChips}>
                       {msg.attachments.map(att => (
@@ -884,6 +999,43 @@ export default function IdeAgentPane({
           </section>
         )}
         <div ref={streamEndRef} />
+
+        {prismConfig.outlineRailEnabled && userTurns.length >= 2 && (
+          <nav
+            className={styles.convOutlineRail}
+            data-testid="evix-conv-outline-rail"
+            aria-label="对话轮次大纲导轨 (Alt+↑/↓)"
+          >
+            <div className={styles.convOutlineTicks}>
+              {userTurns.map((turn, idx) => (
+                <button
+                  key={turn.id}
+                  type="button"
+                  className={idx === activeTurnIdx ? styles.convTickActive : styles.convTick}
+                  title={`第 ${idx + 1} 轮：${turn.text.slice(0, 40)}`}
+                  onClick={() => jumpToTurn(idx)}
+                />
+              ))}
+            </div>
+            <div className={styles.convOutlinePop}>
+              <div className={styles.convOutlineHead}>
+                <span>会话提问大纲 ({userTurns.length} 轮)</span>
+                <kbd>Alt+↑/↓</kbd>
+              </div>
+              {userTurns.map((turn, idx) => (
+                <button
+                  key={turn.id}
+                  type="button"
+                  className={idx === activeTurnIdx ? styles.convOutlineItemActive : styles.convOutlineItem}
+                  onClick={() => jumpToTurn(idx)}
+                >
+                  <span>{String(idx + 1).padStart(2, '0')}</span>
+                  <em>{turn.text.slice(0, 36) || '附加数据研究'}</em>
+                </button>
+              ))}
+            </div>
+          </nav>
+        )}
       </div>
 
       <div
@@ -925,9 +1077,43 @@ export default function IdeAgentPane({
           </div>
         )}
 
+        {btwCard && (
+          <div className={styles.btwCard} data-testid="evix-btw-card" role="status" aria-live="polite">
+            <div className={styles.btwHead}>
+              <div className={styles.btwHeadLeft}>
+                <span className={styles.btwTag}>/btw · {btwCard.tag}</span>
+                <strong>{btwCard.title}</strong>
+              </div>
+              <button
+                type="button"
+                className={styles.btwClose}
+                aria-label="关闭侧边瞬问卡片"
+                onClick={() => setBtwCard(null)}
+              >
+                ×
+              </button>
+            </div>
+            <p className={styles.btwBody}>{btwCard.answer}</p>
+          </div>
+        )}
+
         <div
-          className={`${styles.composerBox} ${dropActive ? styles.composerDropActive : ''} ${running ? styles.composerRunning : ''}`}
+          className={`${styles.composerBox} ${dropActive ? styles.composerDropActive : ''} ${running ? styles.composerRunning : ''} ${enhancedFlash ? styles.composerEnhancedFlash : ''}`}
         >
+          <IdePixelCompanions
+            enabled={prismConfig.companionsEnabled}
+            roster={prismConfig.companionsRoster}
+            stacked={prismConfig.companionsStacked}
+            running={running}
+            typingTick={typingTick}
+            modelsCount={modelsCount}
+            onToggleStack={() =>
+              onChangePrismConfig?.({
+                ...prismConfig,
+                companionsStacked: !prismConfig.companionsStacked,
+              })
+            }
+          />
           <div className={styles.composerTelemetryBar} data-testid="ide-composer-telemetry">
             <button
               type="button"
@@ -1006,6 +1192,7 @@ export default function IdeAgentPane({
             value={draft}
             onChange={e => {
               setDraft(e.target.value);
+              setTypingTick(t => t + 1);
               setMentionDismissed(false);
               setMentionIdx(0);
             }}
@@ -1036,32 +1223,53 @@ export default function IdeAgentPane({
                 <Icon name="folder-sync" size={12} variant="duotone" />
                 <span>文件</span>
               </button>
+              {prismConfig.promptEnhancerEnabled && (
+                <button
+                  type="button"
+                  data-testid="evix-prompt-enhancer-btn"
+                  className={styles.composerActionPill}
+                  disabled={!draft.trim()}
+                  title="一键将当前草稿扩写为国赛级结构化实证指令（本地零费用）"
+                  onClick={handleEnhanceDraft}
+                >
+                  <Icon name="prism" size={12} variant="duotone" />
+                  <span>增强</span>
+                </button>
+              )}
             </div>
 
             <div className={styles.composerRightActions}>
-              {onToggleExecutionMode && (
-                <div className={styles.modeTogglePill} role="group" aria-label="成稿执行模式">
-                  <button
-                    type="button"
-                    aria-pressed={executionMode === 'fast-rich'}
-                    className={`${styles.modeToggleBtn} ${executionMode === 'fast-rich' ? styles.modeToggleBtnActive : ''}`}
-                    title="极速满血模式：约 1 秒直出 31 阶实证统计、全套矢量图表与规范底稿（0 积分）"
-                    onClick={() => onToggleExecutionMode('fast-rich')}
-                  >
-                    <Icon name="modeling" size={12} variant="duotone" />
-                    <span>极速</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={executionMode === 'deep-llm'}
-                    className={`${styles.modeToggleBtn} ${executionMode === 'deep-llm' ? styles.modeToggleBtnDeepActive : ''}`}
-                    title="深度学术模式：先算 31 阶统计锁定数字，再并发执行 8 章节学术深扩与双语文献核验"
-                    onClick={() => onToggleExecutionMode('deep-llm')}
-                  >
-                    <Icon name="prism" size={12} variant="duotone" />
-                    <span>深度</span>
-                  </button>
-                </div>
+              {onChangePrismConfig ? (
+                <IdeEffortOpticalSlider
+                  level={prismConfig.effortLevel}
+                  onChange={handleEffortLevelChange}
+                  onOpenPeriodic={onOpenPrismDock ? () => onOpenPrismDock('periodic') : undefined}
+                />
+              ) : (
+                onToggleExecutionMode && (
+                  <div className={styles.modeTogglePill} role="group" aria-label="成稿执行模式">
+                    <button
+                      type="button"
+                      aria-pressed={executionMode === 'fast-rich'}
+                      className={`${styles.modeToggleBtn} ${executionMode === 'fast-rich' ? styles.modeToggleBtnActive : ''}`}
+                      title="极速满血模式：约 1 秒直出 31 阶实证统计、全套矢量图表与规范底稿（0 积分）"
+                      onClick={() => onToggleExecutionMode('fast-rich')}
+                    >
+                      <Icon name="modeling" size={12} variant="duotone" />
+                      <span>极速</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={executionMode === 'deep-llm'}
+                      className={`${styles.modeToggleBtn} ${executionMode === 'deep-llm' ? styles.modeToggleBtnDeepActive : ''}`}
+                      title="深度学术模式：先算 31 阶统计锁定数字，再并发执行 8 章节学术深扩与双语文献核验"
+                      onClick={() => onToggleExecutionMode('deep-llm')}
+                    >
+                      <Icon name="prism" size={12} variant="duotone" />
+                      <span>深度</span>
+                    </button>
+                  </div>
+                )
               )}
 
               {running ? (
@@ -1088,10 +1296,28 @@ export default function IdeAgentPane({
               {running
                 ? `正在运行：${liveStep?.label ?? '初始化研究编排'} (${formatSeconds(liveNowMs || liveStep?.elapsedMs)})`
                 : executionMode === 'deep-llm'
-                  ? '深度：31 阶锁数字 + 8 章节并发学术深扩与双语文献核验'
-                  : '极速：本地 31 阶计量 · 全套矢量图与三线表 · 0 积分'}
+                  ? '深度：31 阶锁数字 + 并发深扩 · 支持 /btw 瞬问'
+                  : '极速：31 阶计量 · 0 积分 · 支持 /btw 瞬问'}
             </span>
-            <span className={styles.composerShortcutHint}>Enter ↵</span>
+            <span className={styles.composerRingTelemetry} title={`实证模型锁定率 ${Math.min(100, Math.round((modelsCount / 31) * 100))}%`}>
+              <svg viewBox="0 0 18 18" width={14} height={14} aria-hidden="true">
+                <circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2.2" />
+                <circle
+                  cx="9"
+                  cy="9"
+                  r="6.5"
+                  fill="none"
+                  stroke="var(--ide-accent)"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeDasharray="40.84"
+                  strokeDashoffset={40.84 - (40.84 * Math.min(31, modelsCount)) / 31}
+                  transform="rotate(-90 9 9)"
+                />
+              </svg>
+              <span>{Math.min(100, Math.round((modelsCount / 31) * 100))}%</span>
+              <span className={styles.composerShortcutHint}>Enter ↵</span>
+            </span>
           </div>
         </div>
       </div>

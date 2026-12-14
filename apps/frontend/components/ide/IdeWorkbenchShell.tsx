@@ -1,11 +1,13 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import {
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
@@ -42,6 +44,7 @@ import {
   loadPrismOpticalConfig,
   paletteModeOf,
   savePrismOpticalConfig,
+  type PrismDockTabId,
   type PrismOpticalConfig,
 } from '@/lib/ide/prism-appearance';
 import {
@@ -97,6 +100,9 @@ import IdeExplorerPane from './IdeExplorerPane';
 import IdeProblemsDrawer, { type IdeProblemItem } from './IdeProblemsDrawer';
 import IdeStatusBar, { type IdeExportKind } from './IdeStatusBar';
 import styles from './IdeWorkbench.module.css';
+
+const IdePrismDock = dynamic(() => import('./IdePrismDock'), { ssr: false });
+const IdePrismRippleCanvas = dynamic(() => import('./IdePrismRippleCanvas'), { ssr: false });
 
 const DIFF_REVIEW_PATH = '__ide__/diff-review';
 const SERVICES_PATH = '__ide__/services';
@@ -222,6 +228,24 @@ export default function IdeWorkbenchShell() {
   const theme = useThemePreference('light');
   const [prismConfig, setPrismConfig] = useState<PrismOpticalConfig>(DEFAULT_PRISM_CONFIG);
   const [focusChatMode, setFocusChatMode] = useState(false);
+  const [prismDockOpen, setPrismDockOpen] = useState(false);
+  const [prismDockTab, setPrismDockTab] = useState<PrismDockTabId>('appearance');
+
+  const openPrismDock = useCallback((tab: PrismDockTabId = 'appearance') => {
+    setPrismDockTab(tab);
+    setPrismDockOpen(true);
+  }, []);
+
+  useEffect(() => {
+    const onPrismHotkey = (e: KeyboardEvent) => {
+      if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setPrismDockOpen(v => !v);
+      }
+    };
+    window.addEventListener('keydown', onPrismHotkey);
+    return () => window.removeEventListener('keydown', onPrismHotkey);
+  }, []);
 
   useEffect(() => {
     const loaded = loadPrismOpticalConfig(theme);
@@ -1714,11 +1738,48 @@ export default function IdeWorkbenchShell() {
           data-theme={theme}
           data-prism-palette={prismConfig.palette}
           data-prism-accent={prismConfig.accent}
+          data-prism-radius={prismConfig.radiusTier}
           data-prism-aura={prismConfig.horizonAura ? 'on' : 'off'}
           data-prism-rim={prismConfig.pointerRim ? 'on' : 'off'}
           data-prism-glass={prismConfig.smokedGlass ? 'on' : 'off'}
+          data-prism-dark-paper={prismConfig.darkPaperComfort ? 'on' : 'off'}
+          data-prism-wallpaper={prismConfig.wallpaperPreset}
+          style={
+            {
+              '--prism-aura-opacity': String(prismConfig.auraIntensity / 100),
+              '--prism-conv-overlay': String(prismConfig.convOverlay / 100),
+            } as CSSProperties
+          }
           data-testid="evix-research-ide"
         >
+          {prismConfig.wallpaperPreset !== 'none' && (
+            <>
+              <div
+                className={`${styles.prismWallpaperLayer} ${
+                  prismConfig.wallpaperPreset === 'aurora-grid'
+                    ? styles.wpAuroraGrid
+                    : prismConfig.wallpaperPreset === 'paper-atelier'
+                      ? styles.wpPaperAtelier
+                      : prismConfig.wallpaperPreset === 'jade-mist'
+                        ? styles.wpJadeMist
+                        : prismConfig.wallpaperPreset === 'amber-dusk'
+                          ? styles.wpAmberDusk
+                          : ''
+                }`}
+                style={{
+                  opacity: prismConfig.wallpaperOpacity / 100,
+                  filter: prismConfig.wallpaperBlur > 0 ? `blur(${prismConfig.wallpaperBlur}px)` : undefined,
+                  backgroundImage:
+                    prismConfig.wallpaperPreset === 'custom' && prismConfig.customWallpaperDataUrl
+                      ? `url(${prismConfig.customWallpaperDataUrl})`
+                      : undefined,
+                }}
+                aria-hidden="true"
+                data-testid="evix-prism-wallpaper-layer"
+              />
+              <div className={styles.prismWallpaperScrim} aria-hidden="true" />
+            </>
+          )}
           <div className={styles.ideMain}>
             <IdeActivityBar
               leftDockOpen={leftDockOpen}
@@ -1768,73 +1829,156 @@ export default function IdeWorkbenchShell() {
             />
 
             {focusChatMode ? (
-              <main className={styles.ideFocusChatMain} aria-label="专注光学对话模式">
+              <main className={styles.ideFocusChatMain} aria-label="专注对话画布">
+                <IdePrismRippleCanvas
+                  palette={prismConfig.palette}
+                  accent={prismConfig.accent}
+                  intensity={prismConfig.auraIntensity}
+                  enabled={prismConfig.rippleMatrix}
+                  className={styles.prismRippleCanvas}
+                />
                 <div className={styles.prismHorizonLayer} aria-hidden="true" />
-                <div className={styles.ideFocusChatContainer}>
-                  <IdeAgentPane
-                    projectTitle={tree.projectTitle}
-                    messages={messages}
-                    running={running}
-                    liveStep={liveStep}
-                    liveSteps={liveSteps}
-                    runStartedAt={runStartedAt}
-                    nodes={tree.files}
-                    reportSections={report.report}
-                    composerRef={composerRef}
-                    attachments={composerAttachments}
-                    onAttachmentsChange={setComposerAttachments}
-                    activeTabTitle={activeFocusedTab?.name ?? null}
-                    activeSectionTitle={
-                      activeFocusedTab?.anchor
-                        ? report.report.find(s => s.id === activeFocusedTab.anchor)?.title ?? null
-                        : null
-                    }
-                    datasetName={dataset?.name ?? null}
-                    sampleRowsCount={dataset?.table.rows.length ?? 0}
-                    modelsCount={modelsCount}
-                    chartsCount={chartsCount}
-                    juryScore={benchmark.score}
-                    lockedSectionCount={lockedSectionIds.size}
-                    pendingChangeCount={stagedChange?.changeSet.totalChanged ?? 0}
-                    isSignedIn={isSignedIn}
-                    focusChatMode={true}
-                    onToggleFocusChat={() => setFocusChatMode(false)}
-                    onSendMessage={(p, atts) => {
-                      void handleSendMessage(p, atts);
-                    }}
-                    onStopRun={() => abortRunRef.current?.abort()}
-                    onNewThread={() => {
-                      abortRunRef.current?.abort();
-                      setMessages([]);
-                      setStagedChange(null);
-                    }}
-                    onOpenProjects={() => {
-                      setFocusChatMode(false);
-                      openSystemTab('projects');
-                    }}
-                    onOpenLibrary={() => {
-                      setFocusChatMode(false);
-                      openPinnedByPath(IDE_LIBRARY_PATHS.cases, { pin: true });
-                    }}
-                    onReviewChangeSet={(messageId, focusPath) => {
-                      setFocusChatMode(false);
-                      handleReviewChangeSet(messageId, focusPath);
-                    }}
-                    onAcceptAllChangeSet={messageId => {
-                      setFocusChatMode(false);
-                      handleAcceptAllChangeSet(messageId);
-                    }}
-                    onOpenSpillRef={(ref: IdeSpillDescriptor) => {
-                      setFocusChatMode(false);
-                      openSpillViewerTab(ref.uri, ref.title, ref.totalRows);
-                    }}
-                    onConfirmBriefContract={handleConfirmBriefContract}
-                    onFallbackBriefToQa={handleFallbackBriefToQa}
-                    onDeepExpandUnlocks={handleDeepExpandReport}
-                    executionMode={composerExecutionMode}
-                    onToggleExecutionMode={nextMode => setExecutionModeOverride(nextMode)}
-                    draftSeed={composerDraftSeed}
-                  />
+                <div className={styles.ideFocusChatShell}>
+                  <aside className={styles.focusChatRail} aria-label="专注对话专题导航">
+                    <div className={styles.focusRailHead}>
+                      <strong>专题对话空间</strong>
+                      <button
+                        type="button"
+                        className={styles.focusRailNewBtn}
+                        onClick={() => {
+                          abortRunRef.current?.abort();
+                          setMessages([]);
+                          setStagedChange(null);
+                        }}
+                      >
+                        ＋ 新话题
+                      </button>
+                    </div>
+                    <div className={styles.focusRailGroup}>
+                      <span className={styles.focusRailLabel}>快捷专题与瞬问</span>
+                      <button
+                        type="button"
+                        className={styles.focusRailItem}
+                        onClick={() =>
+                          setComposerDraftSeed({
+                            id: Date.now(),
+                            text: '/btw 什么是 HC3 异方差稳健标准误，国赛怎么汇报最加分？',
+                          })
+                        }
+                      >
+                        /btw HC3 稳健标准误怎么报
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.focusRailItem}
+                        onClick={() =>
+                          setComposerDraftSeed({
+                            id: Date.now(),
+                            text: '/btw 65 页红线和横截面因果边界怎么守？',
+                          })
+                        }
+                      >
+                        /btw 65 页红线与因果边界
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.focusRailItem}
+                        onClick={() => openPrismDock('periodic')}
+                      >
+                        打开 31 阶实证模型周期表 ↗
+                      </button>
+                    </div>
+                    {messages.filter(m => m.role === 'user').length > 0 && (
+                      <div className={styles.focusRailGroup}>
+                        <span className={styles.focusRailLabel}>当前会话提问记录</span>
+                        {messages
+                          .filter(m => m.role === 'user')
+                          .slice(-6)
+                          .map((m, idx) => (
+                            <span key={m.id} className={styles.focusRailHistory}>
+                              {idx + 1}. {m.text.slice(0, 26) || '上传实测数据'}
+                            </span>
+                          ))}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className={styles.focusRailDockBtn}
+                      onClick={() => openPrismDock('appearance')}
+                    >
+                      外观 · 壁纸 · 桌宠设置 (Alt+Shift+P)
+                    </button>
+                  </aside>
+                  <div className={styles.ideFocusChatContainer}>
+                    <IdeAgentPane
+                      projectTitle={tree.projectTitle}
+                      messages={messages}
+                      running={running}
+                      liveStep={liveStep}
+                      liveSteps={liveSteps}
+                      runStartedAt={runStartedAt}
+                      nodes={tree.files}
+                      reportSections={report.report}
+                      composerRef={composerRef}
+                      attachments={composerAttachments}
+                      onAttachmentsChange={setComposerAttachments}
+                      activeTabTitle={activeFocusedTab?.name ?? null}
+                      activeSectionTitle={
+                        activeFocusedTab?.anchor
+                          ? report.report.find(s => s.id === activeFocusedTab.anchor)?.title ?? null
+                          : null
+                      }
+                      datasetName={dataset?.name ?? null}
+                      sampleRowsCount={dataset?.table.rows.length ?? 0}
+                      modelsCount={modelsCount}
+                      chartsCount={chartsCount}
+                      juryScore={benchmark.score}
+                      lockedSectionCount={lockedSectionIds.size}
+                      pendingChangeCount={stagedChange?.changeSet.totalChanged ?? 0}
+                      isSignedIn={isSignedIn}
+                      focusChatMode={true}
+                      onToggleFocusChat={() => setFocusChatMode(false)}
+                      estimatedPages={estimatedPages}
+                      prismConfig={prismConfig}
+                      onChangePrismConfig={handleChangePrismConfig}
+                      onOpenPrismDock={openPrismDock}
+                      onSendMessage={(p, atts) => {
+                        void handleSendMessage(p, atts);
+                      }}
+                      onStopRun={() => abortRunRef.current?.abort()}
+                      onNewThread={() => {
+                        abortRunRef.current?.abort();
+                        setMessages([]);
+                        setStagedChange(null);
+                      }}
+                      onOpenProjects={() => {
+                        setFocusChatMode(false);
+                        openSystemTab('projects');
+                      }}
+                      onOpenLibrary={() => {
+                        setFocusChatMode(false);
+                        openPinnedByPath(IDE_LIBRARY_PATHS.cases, { pin: true });
+                      }}
+                      onReviewChangeSet={(messageId, focusPath) => {
+                        setFocusChatMode(false);
+                        handleReviewChangeSet(messageId, focusPath);
+                      }}
+                      onAcceptAllChangeSet={messageId => {
+                        setFocusChatMode(false);
+                        handleAcceptAllChangeSet(messageId);
+                      }}
+                      onOpenSpillRef={(ref: IdeSpillDescriptor) => {
+                        setFocusChatMode(false);
+                        openSpillViewerTab(ref.uri, ref.title, ref.totalRows);
+                      }}
+                      onConfirmBriefContract={handleConfirmBriefContract}
+                      onFallbackBriefToQa={handleFallbackBriefToQa}
+                      onDeepExpandUnlocks={handleDeepExpandReport}
+                      executionMode={composerExecutionMode}
+                      onToggleExecutionMode={nextMode => setExecutionModeOverride(nextMode)}
+                      draftSeed={composerDraftSeed}
+                    />
+                  </div>
                 </div>
               </main>
             ) : (
@@ -1874,6 +2018,10 @@ export default function IdeWorkbenchShell() {
                         isSignedIn={isSignedIn}
                         focusChatMode={false}
                         onToggleFocusChat={() => setFocusChatMode(true)}
+                        estimatedPages={estimatedPages}
+                        prismConfig={prismConfig}
+                        onChangePrismConfig={handleChangePrismConfig}
+                        onOpenPrismDock={openPrismDock}
                         onSendMessage={(p, atts) => {
                           void handleSendMessage(p, atts);
                         }}
@@ -2005,6 +2153,7 @@ export default function IdeWorkbenchShell() {
                 onPaperSelectionAction={handlePaperSelectionAction}
                 onCatalogEvidenceJump={handleCatalogEvidenceJump}
                 onDeepExpandReport={handleDeepExpandReport}
+                prismConfig={prismConfig}
               />
 
               {problemsOpen && (
@@ -2090,6 +2239,8 @@ export default function IdeWorkbenchShell() {
             running={running}
             prismConfig={prismConfig}
             onChangePrismConfig={handleChangePrismConfig}
+            onOpenPrismDock={openPrismDock}
+            onNotify={showToast}
             onOpenModels={() => {
               setFocusChatMode(false);
               openPath(VIRTUAL_FILE_PATHS.models, { pin: true });
@@ -2117,6 +2268,26 @@ export default function IdeWorkbenchShell() {
               items={paletteItems}
               onClose={() => setPaletteOpen(false)}
               onSelect={handleSelectCommand}
+            />
+          )}
+
+          {prismDockOpen && (
+            <IdePrismDock
+              open={prismDockOpen}
+              initialTab={prismDockTab}
+              config={prismConfig}
+              results={report.quality?.results ?? []}
+              onClose={() => setPrismDockOpen(false)}
+              onChange={handleChangePrismConfig}
+              onInspectModel={resultId => {
+                setFocusChatMode(false);
+                openPath(VIRTUAL_FILE_PATHS.models, { pin: true, anchor: resultId });
+              }}
+              onDispatchPrompt={prompt => {
+                setComposerDraftSeed({ id: Date.now(), text: prompt });
+                focusAgentComposer();
+              }}
+              onNotify={showToast}
             />
           )}
 

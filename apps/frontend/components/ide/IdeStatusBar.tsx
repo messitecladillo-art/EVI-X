@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/agent/icons';
 import {
   DEFAULT_PRISM_CONFIG,
+  type PrismDockTabId,
   type PrismOpticalConfig,
 } from '@/lib/ide/prism-appearance';
 import {
@@ -38,7 +39,9 @@ type Props = {
   running?: boolean;
   prismConfig?: PrismOpticalConfig;
   onChangePrismConfig?: (next: PrismOpticalConfig) => void;
+  onOpenPrismDock?: (tab?: PrismDockTabId) => void;
   onOpenModels?: () => void;
+  onNotify?: (msg: string) => void;
   exportingLabel: string | null;
   onMountOrSyncLocalFolder?: () => void;
   onToggleProblems: () => void;
@@ -65,7 +68,9 @@ export default function IdeStatusBar({
   running = false,
   prismConfig = DEFAULT_PRISM_CONFIG,
   onChangePrismConfig,
+  onOpenPrismDock,
   onOpenModels,
+  onNotify,
   exportingLabel,
   onMountOrSyncLocalFolder,
   onToggleProblems,
@@ -179,12 +184,31 @@ export default function IdeStatusBar({
           running={running}
           onOpenPreflight={onOpenPreflight}
           onOpenModels={onOpenModels ?? onToggleProblems}
+          onOpenPeriodic={onOpenPrismDock ? () => onOpenPrismDock('periodic') : undefined}
+          onNotify={onNotify}
         />
       </div>
 
       <div className={styles.statusCluster}>
         {onChangePrismConfig && (
-          <PrismAppearanceTrigger config={prismConfig} onChange={onChangePrismConfig} />
+          <PrismAppearanceTrigger
+            config={prismConfig}
+            onChange={onChangePrismConfig}
+            onOpenDock={onOpenPrismDock}
+          />
+        )}
+
+        {onOpenPrismDock && (
+          <button
+            type="button"
+            data-testid="evix-prism-dock-trigger"
+            className={styles.statusItemBtn}
+            title="打开右侧棱镜光学控制坞（周期表 / 壁纸 / 桌宠 / 工作区 · Alt+Shift+P）"
+            onClick={() => onOpenPrismDock('appearance')}
+          >
+            <Icon name="prism" size={13} variant="duotone" />
+            <span>棱镜坞</span>
+          </button>
         )}
 
         <button

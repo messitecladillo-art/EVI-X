@@ -1,0 +1,364 @@
+.wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  border: 1px solid var(--ide-border-strong);
+  transition:
+    border-color var(--motion-fast) var(--ide-ease),
+    box-shadow var(--motion-fast) var(--ide-ease),
+    transform var(--motion-fast) var(--ide-ease),
+    background var(--motion-fast) var(--ide-ease);
+}
+
+.trigger:hover {
+  transform: translateY(-0.5px);
+}
+
+.triggerCrystal {
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--ide-surface) 92%, #ffffff) 0%,
+    color-mix(in srgb, var(--ide-accent-soft) 72%, var(--ide-surface)) 50%,
+    color-mix(in srgb, var(--ide-surface) 88%, #cbd5e1) 100%
+  );
+  color: var(--ide-text);
+  border-color: color-mix(in srgb, var(--ide-accent) 42%, var(--ide-border));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.triggerStarfield {
+  background: linear-gradient(115deg, #4338ca 0%, #7c3aed 55%, #9333ea 100%);
+  color: #ffffff;
+  border-color: rgba(167, 139, 250, 0.65);
+  box-shadow: 0 4px 12px rgba(109, 74, 255, 0.28);
+}
+
+.triggerGlyph {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: -56px;
+  width: 286px;
+  padding: 13px 14px;
+  border-radius: 15px;
+  border: 1px solid var(--ide-prism-glass-border, var(--ide-border-strong));
+  background: var(--ide-prism-glass-bg, var(--ide-surface));
+  backdrop-filter: blur(22px) saturate(145%);
+  box-shadow:
+    var(--ide-shadow-lg),
+    inset 0 1px 0 var(--ide-prism-specular, rgba(255, 255, 255, 0.65));
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: effortPopIn var(--motion-fast) var(--ide-ease) both;
+}
+
+@keyframes effortPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.headLabel {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ide-text);
+}
+
+.badgeCrystal,
+.badgeStar {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.badgeCrystal {
+  background: var(--ide-accent-soft);
+  color: var(--ide-accent);
+  border: 1px solid color-mix(in srgb, var(--ide-accent) 28%, transparent);
+}
+
+.badgeStar {
+  background: rgba(124, 58, 237, 0.16);
+  color: #8b5cf6;
+  border: 1px solid rgba(139, 92, 246, 0.34);
+}
+
+.trackShell {
+  position: relative;
+  height: 30px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--ide-border-strong);
+}
+
+.trackCrystal {
+  background: linear-gradient(125deg, #334155 0%, #64748b 28%, #e2e8f0 52%, #475569 78%, #1e293b 100%);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.62),
+    inset 0 -2px 5px rgba(15, 23, 42, 0.55);
+}
+
+.trackStarfield {
+  background: linear-gradient(90deg, #1e1b4b 0%, #312e81 50%, #4c1d95 100%);
+  box-shadow: inset 0 1px 4px rgba(15, 23, 42, 0.58);
+}
+
+.crystalBeam {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.crystalFacetA {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    112deg,
+    transparent 12%,
+    rgba(255, 255, 255, 0.45) 30%,
+    transparent 44%,
+    rgba(255, 255, 255, 0.25) 62%,
+    transparent 76%
+  );
+}
+
+.crystalFacetB {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.crystalSheen {
+  position: absolute;
+  top: -10px;
+  bottom: -10px;
+  width: 56px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.72), transparent);
+  transform: skewX(-24deg);
+  animation: crystalSweep 3.8s ease-in-out infinite;
+}
+
+@keyframes crystalSweep {
+  0% {
+    left: -64px;
+  }
+  55% {
+    left: 112%;
+  }
+  100% {
+    left: 112%;
+  }
+}
+
+.crystalLock {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.nebulaTrack {
+  position: absolute;
+  inset: 0;
+}
+
+.nebulaFill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4f46e5 0%, #7c3aed 55%, #a855f7 100%);
+  box-shadow: 0 0 18px rgba(139, 92, 246, 0.62);
+  transition: width var(--motion-ui) var(--ide-ease);
+}
+
+.starDot {
+  position: absolute;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 6px #ffffff, 0 0 12px rgba(196, 181, 253, 0.9);
+  animation: starTwinkle 2.4s ease-in-out infinite;
+}
+
+@keyframes starTwinkle {
+  0%,
+  100% {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.72);
+  }
+}
+
+.nebulaOrb {
+  position: absolute;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 35%, #ffffff 0%, #f5f3ff 65%, #ddd6fe 100%);
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.92), 0 0 20px rgba(167, 139, 250, 0.72);
+  transition: left var(--motion-ui) var(--ide-ease);
+}
+
+.stopsOverlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  z-index: 2;
+}
+
+.stopHit {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.ticksRow {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.tick,
+.tickActive {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  font-size: 10.5px;
+  cursor: pointer;
+  border-radius: 6px;
+  color: var(--ide-text-muted);
+  transition: color var(--motion-fast) var(--ide-ease), background var(--motion-fast) var(--ide-ease);
+}
+
+.tick:hover {
+  color: var(--ide-text);
+  background: var(--ide-bg-subtle);
+}
+
+.tickActive {
+  color: var(--ide-accent);
+  font-weight: 700;
+  background: var(--ide-accent-soft);
+}
+
+.desc {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ide-text-soft);
+}
+
+.periodicLink {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg-subtle);
+  color: var(--ide-accent);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--ide-ease),
+    background var(--motion-fast) var(--ide-ease);
+}
+
+.periodicLink:hover {
+  border-color: var(--ide-accent);
+  background: var(--ide-accent-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popover,
+  .crystalSheen,
+  .starDot {
+    animation: none;
+  }
+
+  .trigger,
+  .nebulaFill,
+  .nebulaOrb,
+  .tick,
+  .tickActive,
+  .periodicLink {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .trigger,
+  .popover,
+  .trackShell,
+  .periodicLink {
+    border: 1px solid ButtonText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  .tickActive,
+  .badgeCrystal,
+  .badgeStar {
+    border: 1px solid Highlight;
+    color: Highlight;
+  }
+}

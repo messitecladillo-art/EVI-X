@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   PRISM_ACCENTS,
   PRISM_PALETTES,
+  clearPrismLocalCaches,
   type PrismAccentId,
+  type PrismDockTabId,
   type PrismOpticalConfig,
   type PrismPaletteId,
 } from '@/lib/ide/prism-appearance';
@@ -24,6 +26,8 @@ type VialProps = {
   running: boolean;
   onOpenPreflight: () => void;
   onOpenModels: () => void;
+  onOpenPeriodic?: () => void;
+  onNotify?: (msg: string) => void;
 };
 
 export function OpticalReadinessVialTrigger({
@@ -40,6 +44,8 @@ export function OpticalReadinessVialTrigger({
   running,
   onOpenPreflight,
   onOpenModels,
+  onOpenPeriodic,
+  onNotify,
 }: VialProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -149,6 +155,13 @@ export function OpticalReadinessVialTrigger({
                   ? `已锁定 ${modelsCount} 阶实证模型 · 导师评分 ${Math.round(juryScore)}/100`
                   : '本地 31 阶实证与排版引擎待命 · 0 积分'}
               </div>
+              <div className={styles.verifyMetricsBar}>
+                <span>冷启动 0ms</span>
+                <span>·</span>
+                <span>本地零积分验真</span>
+                <span>·</span>
+                <span>{running ? '实时计算中' : '0fps 空闲休眠'}</span>
+              </div>
             </div>
 
             <div className={styles.sliceList}>
@@ -228,6 +241,18 @@ export function OpticalReadinessVialTrigger({
               >
                 查看模型台账
               </button>
+              {onOpenPeriodic && (
+                <button
+                  type="button"
+                  className={styles.vialActionBtn}
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenPeriodic();
+                  }}
+                >
+                  31 阶周期表
+                </button>
+              )}
               <button
                 type="button"
                 className={styles.vialActionPrimary}
@@ -236,7 +261,20 @@ export function OpticalReadinessVialTrigger({
                   onOpenPreflight();
                 }}
               >
-                打开国赛体检报告 ↗
+                打开国赛体检 ↗
+              </button>
+            </div>
+            <div className={styles.vialCacheFoot}>
+              <span>本地草稿与光学缓存</span>
+              <button
+                type="button"
+                className={styles.vialCacheBtn}
+                onClick={() => {
+                  clearPrismLocalCaches();
+                  onNotify?.('已清理本地输入草稿缓存，当前项目研究数据不受影响。');
+                }}
+              >
+                清理草稿缓存
               </button>
             </div>
           </div>
@@ -249,9 +287,10 @@ export function OpticalReadinessVialTrigger({
 type AppearanceProps = {
   config: PrismOpticalConfig;
   onChange: (next: PrismOpticalConfig) => void;
+  onOpenDock?: (tab?: PrismDockTabId) => void;
 };
 
-export function PrismAppearanceTrigger({ config, onChange }: AppearanceProps) {
+export function PrismAppearanceTrigger({ config, onChange, onOpenDock }: AppearanceProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -402,6 +441,20 @@ export function PrismAppearanceTrigger({ config, onChange }: AppearanceProps) {
               </label>
             </div>
           </div>
+
+          {onOpenDock && (
+            <button
+              type="button"
+              className={styles.openDockCta}
+              data-testid="evix-open-prism-dock-from-pop"
+              onClick={() => {
+                setOpen(false);
+                onOpenDock('appearance');
+              }}
+            >
+              打开右侧棱镜控制坞（周期表 · 壁纸 · 桌宠 · 护眼） ↗
+            </button>
+          )}
         </div>
       )}
     </div>
