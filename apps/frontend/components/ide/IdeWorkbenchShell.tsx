@@ -1108,7 +1108,7 @@ export default function IdeWorkbenchShell() {
         totalSteps: 5,
         label: '解析研究指令与绑定工作区上下文',
         detail: inputFiles.length
-          ? `已接入 ${inputFiles.map(f => f.name).join('、')} · 正在编排 21 阶实证流水线`
+          ? `已接入 ${inputFiles.map(f => f.name).join('、')} · 正在编排 26 阶实证流水线`
           : '正在匹配 205 篇国奖语料母型与统计检验链条',
         elapsedMs: 1,
         status: 'running',

@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type EvixIconId } from '@/components/agent/icons';
 import type { WorkbenchPanel } from '@/components/workbench/nav-context';
 import { serializeEvixDragAsset } from '@/lib/agent/chat-attachments';
@@ -116,6 +116,24 @@ export default function IdeLibraryHubTab({
 
   const activeSpec =
     LIBRARY_SUB_TABS.find(item => item.id === activeSubTab) ?? LIBRARY_SUB_TABS[0];
+
+  useEffect(() => {
+    const onApplySkeleton = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        title?: string;
+        archetypeLabel?: string;
+        methods?: string[];
+        outline?: string[];
+      }>).detail;
+      if (!detail?.title) return;
+      const mList = (detail.methods ?? []).slice(0, 4).join('、') || '信效度、回归、IPA与聚类';
+      onRunPrompt(
+        `@国赛范文骨架 请借鉴《${detail.title}》的“${detail.archetypeLabel ?? '国奖高分母型'}”章节脉络与统计方法阶梯（${mList}），为我当前的原创课题重塑报告结构与实证框架`,
+      );
+    };
+    window.addEventListener('evix:apply-case-skeleton', onApplySkeleton);
+    return () => window.removeEventListener('evix:apply-case-skeleton', onApplySkeleton);
+  }, [onRunPrompt]);
 
   const handleSelectSubTab = (spec: LibraryTabSpec) => {
     setOverrideState({ sourcePath: tabPath, subTab: spec.id });

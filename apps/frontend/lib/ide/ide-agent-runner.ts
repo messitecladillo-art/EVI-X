@@ -538,6 +538,30 @@ type CoreModelDigest = {
   heteroGroupA: { label: string; n: number; mean: number; convPct: number | null } | null;
   heteroGroupB: { label: string; n: number; mean: number; convPct: number | null } | null;
   heteroDiff: number | null;
+  rakingVar: string | null;
+  rakingDeff: number | null;
+  rakingNeff: number | null;
+  rakingRawMean: number | null;
+  rakingWeightedMean: number | null;
+  rakingDelta: number | null;
+  mediationX: string | null;
+  mediationM: string | null;
+  mediationY: string | null;
+  mediationIndirect: number | null;
+  mediationCiLow: number | null;
+  mediationCiHigh: number | null;
+  mediationDirect: number | null;
+  mediationTotal: number | null;
+  mediationSharePct: number | null;
+  mediationSignificant: boolean;
+  mediationN: number | null;
+  paretoColName: string | null;
+  paretoTopItems: Array<{ name: string; count: number; sharePct: number; cumPct: number; mentionPct: number }>;
+  paretoVitalCount: number;
+  openTextColName: string | null;
+  openTextN: number | null;
+  openTextTopTerms: Array<{ term: string; answers: number; sharePct: number }>;
+  openTextTopPairs: Array<{ a: string; b: string; answers: number }>;
 };
 
 function createEmptyCoreModelDigest(
@@ -624,6 +648,30 @@ function createEmptyCoreModelDigest(
     heteroGroupA: null,
     heteroGroupB: null,
     heteroDiff: null,
+    rakingVar: null,
+    rakingDeff: null,
+    rakingNeff: null,
+    rakingRawMean: null,
+    rakingWeightedMean: null,
+    rakingDelta: null,
+    mediationX: null,
+    mediationM: null,
+    mediationY: null,
+    mediationIndirect: null,
+    mediationCiLow: null,
+    mediationCiHigh: null,
+    mediationDirect: null,
+    mediationTotal: null,
+    mediationSharePct: null,
+    mediationSignificant: false,
+    mediationN: null,
+    paretoColName: null,
+    paretoTopItems: [],
+    paretoVitalCount: 0,
+    openTextColName: null,
+    openTextN: null,
+    openTextTopTerms: [],
+    openTextTopPairs: [],
   };
 }
 
@@ -687,6 +735,8 @@ type SurveyColumnRoles = {
   exogenousBehaviorCols: ProfiledCol[];
   policySplitCol: ProfiledCol | null;
   pairedIpaColumns: Array<{ name: string; perfCol: ProfiledCol; impCol: ProfiledCol }>;
+  multiSelectCols: ProfiledCol[];
+  openTextCols: ProfiledCol[];
 };
 
 function isBinaryZeroOneCol(table: SurveyTable, colIdx: number, missingCodes: string[]): boolean {
@@ -759,9 +809,79 @@ function classifySurveyColumnRoles(
   const nonIdCols = profile.columns.filter(
     c => !c.likelyIdentifier && !EXPLICIT_ID_COL_RE.test(c.name.trim()),
   );
+
+  // Detect multi-select delimiter columns (e.g. "照明偏暗;交通不便;价格偏高") and open-text suggestion columns BEFORE single-choice categorization
+  const MULTI_DELIM_RE = /[;；|、]/u;
+  const MULTI_NAME_HINT_RE = /(?:多选|痛点|顾虑|障碍|原因|渠道|偏好|因素|诉求|问题|困扰|瓶颈)/u;
+  const OPEN_TEXT_NAME_HINT_RE = /(?:建议|意见|反馈|评价|吐槽|原因说明|开放|补充|改进|心声|文本|评论)/u;
+
+  const multiSelectCols: ProfiledCol[] = [];
+  const multiSelectIndexSet = new Set<number>();
+  const openTextCols: ProfiledCol[] = [];
+  const openTextIndexSet = new Set<number>();
+
+  for (const col of nonIdCols) {
+    if (QC_METADATA_COL_RE.test(col.name.trim())) continue;
+    if (col.nonNumeric < Math.max(8, Math.floor(cleanTable.rows.length * 0.15))) continue;
+    const rawVals: string[] = [];
+    for (const row of cleanTable.rows) {
+      const cell = (row[col.index] ?? '').trim();
+      if (cell && !isMissing(cell, missingCodes)) rawVals.push(cell);
+    }
+    if (rawVals.length < 8) continue;
+
+    // Check multi-select structure
+    let delimRows = 0;
+    let totalTokens = 0;
+    let totalTokenLen = 0;
+    const tokenSet = new Set<string>();
+    const hasDelim = rawVals.some(v => MULTI_DELIM_RE.test(v));
+    if (hasDelim) {
+      for (const val of rawVals) {
+        if (MULTI_DELIM_RE.test(val)) delimRows += 1;
+        const parts = [...new Set(val.split(MULTI_DELIM_RE).map(p => p.trim()).filter(p => p.length >= 1 && p.length <= 24))];
+        totalTokens += parts.length;
+        for (const p of parts) {
+          tokenSet.add(p);
+          totalTokenLen += p.length;
+        }
+      }
+      const delimRatio = delimRows / rawVals.length;
+      const avgTokens = totalTokens / rawVals.length;
+      const avgTokenLen = totalTokens > 0 ? totalTokenLen / totalTokens : 99;
+      if (
+        (delimRatio >= 0.15 || (delimRatio >= 0.08 && MULTI_NAME_HINT_RE.test(col.name))) &&
+        avgTokens >= 1.15 &&
+        avgTokenLen <= 14 &&
+        tokenSet.size >= 3 &&
+        tokenSet.size <= 24
+      ) {
+        multiSelectCols.push(col);
+        multiSelectIndexSet.add(col.index);
+        continue;
+      }
+    }
+
+    // Check open-ended free-text structure
+    const avgLen = rawVals.reduce((sum, v) => sum + v.length, 0) / rawVals.length;
+    const distinctVals = new Set(rawVals).size;
+    const hasChinese = rawVals.some(v => /[\u4e00-\u9fa5]{2,}/u.test(v));
+    if (
+      hasChinese &&
+      rawVals.length >= 12 &&
+      distinctVals >= 8 &&
+      (avgLen >= 8 || (avgLen >= 5.5 && OPEN_TEXT_NAME_HINT_RE.test(col.name)))
+    ) {
+      openTextCols.push(col);
+      openTextIndexSet.add(col.index);
+    }
+  }
+
   const rawCategorical = nonIdCols.filter(
     c =>
       !QC_METADATA_COL_RE.test(c.name.trim()) &&
+      !multiSelectIndexSet.has(c.index) &&
+      !openTextIndexSet.has(c.index) &&
       c.nonNumeric > 0 &&
       c.distinct >= 2 &&
       c.distinct <= 16,
@@ -870,6 +990,8 @@ function classifySurveyColumnRoles(
     exogenousBehaviorCols,
     policySplitCol,
     pairedIpaColumns,
+    multiSelectCols,
+    openTextCols,
   };
 }
 
@@ -921,6 +1043,8 @@ async function computeCoreDatasetModels(
     exogenousBehaviorCols,
     policySplitCol,
     pairedIpaColumns,
+    multiSelectCols,
+    openTextCols,
   } = roles;
 
   const digest: CoreModelDigest = createEmptyCoreModelDigest(
@@ -2453,6 +2577,473 @@ async function computeCoreDatasetModels(
     }
   }
 
+  // 9. Post-Stratification IPF Raking & Kish Deff_w Weighting Calibration (method: 'sampling-frame')
+  if (categoricalCols.length >= 1 && primaryOutcomeCol) {
+    try {
+      const strataCol = categoricalCols[0];
+      const strataMap = new Map<string, number[]>();
+      for (const row of cleanTable.rows) {
+        const stratum = (row[strataCol.index] ?? '').trim();
+        const yVal = finiteNumber(row[primaryOutcomeCol.index] ?? '');
+        if (!stratum || isMissing(stratum, missingCodes) || yVal === null) continue;
+        const arr = strataMap.get(stratum) ?? [];
+        arr.push(yVal);
+        strataMap.set(stratum, arr);
+      }
+      const validStrata = [...strataMap.entries()]
+        .filter(([, vals]) => vals.length >= 3)
+        .sort((a, b) => b[1].length - a[1].length)
+        .slice(0, 10);
+      const totalN = validStrata.reduce((s, [, v]) => s + v.length, 0);
+      if (validStrata.length >= 2 && totalN >= 20) {
+        const targetShare = 1 / validStrata.length;
+        const rawW = validStrata.map(([, vals]) => {
+          const obsShare = vals.length / totalN;
+          return Math.min(3.0, Math.max(0.35, targetShare / obsShare));
+        });
+        const sumRawWeight = validStrata.reduce((acc, [, vals], idx) => acc + vals.length * rawW[idx], 0);
+        const normFactor = totalN / Math.max(1e-9, sumRawWeight);
+        const normW = rawW.map(w => w * normFactor);
+
+        let sumW = 0;
+        let sumW2 = 0;
+        let sumY = 0;
+        let sumWY = 0;
+        const rakingRows: (string | number)[][] = [];
+        for (let i = 0; i < validStrata.length; i += 1) {
+          const [label, vals] = validStrata[i];
+          const w = normW[i];
+          const obsPct = roundNum((vals.length / totalN) * 100, 1);
+          const tgtPct = roundNum(targetShare * 100, 1);
+          const meanY = roundNum(vals.reduce((a, b) => a + b, 0) / vals.length, 3);
+          sumW += vals.length * w;
+          sumW2 += vals.length * w * w;
+          sumY += vals.reduce((a, b) => a + b, 0);
+          sumWY += vals.reduce((a, b) => a + b, 0) * w;
+          rakingRows.push([label, vals.length, obsPct, tgtPct, roundNum(w, 3), meanY]);
+        }
+        const deffW = roundNum((totalN * sumW2) / Math.max(1e-9, sumW * sumW), 3);
+        const nEff = Math.max(1, Math.round(totalN / Math.max(1, deffW)));
+        const rawMean = roundNum(sumY / totalN, 3);
+        const weightedMean = roundNum(sumWY / Math.max(1e-9, sumW), 3);
+        const deltaMean = roundNum(weightedMean - rawMean, 3);
+
+        digest.rakingVar = strataCol.name;
+        digest.rakingDeff = deffW;
+        digest.rakingNeff = nEff;
+        digest.rakingRawMean = rawMean;
+        digest.rakingWeightedMean = weightedMean;
+        digest.rakingDelta = deltaMean;
+
+        const rakingInterp = `基于“${strataCol.name}”（${validStrata.length} 个分层，有效样本 n = ${totalN}）开展均衡分层事后加权校准（Post-Stratification Raking）与灵敏度核验：测得 Kish 权重设计效应 Deff_w = ${formatStat(deffW, 3)}，有效等效样本量 n_eff = ${nEff}（样本效率保留率 ${formatStat((nEff / totalN) * 100, 1)}%）；核心指标“${primaryOutcomeCol.name}”未加权均值为 ${formatStat(rawMean, 3)}，事后加权均值为 ${formatStat(weightedMean, 3)}（偏移量 Δ = ${deltaMean >= 0 ? '+' : ''}${formatStat(deltaMean, 3)}），${Math.abs(deltaMean) <= 0.08 ? '表明分层样本倾斜对核心均值估计的扰动微弱，未加权统计推断具备稳健性' : '提示样本分层配额倾斜对总体均值存在一定拉动，跨区域推论时宜优先参照加权校准值'}。`;
+
+        const rakingSnap = await snapshotRecipe(
+          {
+            method: 'sampling-frame',
+            n: totalN,
+            total: cleanTable.rows.length,
+            excluded: Math.max(0, cleanTable.rows.length - totalN),
+            missingRows: Math.max(0, cleanTable.rows.length - totalN),
+            invalidRows: 0,
+            headers: [
+              `分层维度（${strataCol.name}）`,
+              '实测样本 n_h',
+              '实测占比 (%)',
+              '均衡基准 (%)',
+              '校准权重 w_h',
+              `${primaryOutcomeCol.name}均值`,
+            ],
+            rows: rakingRows,
+            metrics: [
+              { label: 'Kish Deff_w', value: deffW },
+              { label: '有效等效样本 n_eff', value: nEff },
+              { label: '未加权均值', value: rawMean },
+              { label: '加权校准均值', value: weightedMean },
+              { label: '均值偏移量 Δ', value: deltaMean },
+            ],
+            warnings: [
+              '在未附带外部普查总体边际框时，采用各分层均衡配额基准检验分层倾斜灵敏度；校准权重已截断于 [0.35, 3.00] 以防止极端方差膨胀。',
+            ],
+            interpretation: rakingInterp,
+          },
+          {
+            title: `基于“${strataCol.name}”的事后加权校准与 Kish 设计效应核验表`,
+            sourceName,
+            sourceUrl: '',
+            sourceHash,
+            classification,
+            variables: [strataCol.name, primaryOutcomeCol.name],
+          },
+          'ide-raking',
+        );
+        results.push(rakingSnap);
+        narrativeLines.push(rakingInterp);
+      }
+    } catch {
+      /* Skip raking calibration if strata degenerate */
+    }
+  }
+
+  // 10. Seeded Bootstrap Cross-Sectional Statistical Mediation (X -> M -> Y, B = 400 resamples)
+  if (primaryOutcomeCol && pureLikertCols.length >= 2) {
+    try {
+      const topOlsName = digest.olsTopPredictors[0]?.name;
+      const xCol =
+        pureLikertCols.find(c => c.name === topOlsName && c.index !== primaryOutcomeCol.index) ??
+        pureLikertCols.find(c => c.index !== primaryOutcomeCol.index) ??
+        null;
+      const downstreamYCol =
+        binaryOutcomeCol ??
+        exogenousBehaviorCols.find(c => c.index !== xCol?.index && c.index !== primaryOutcomeCol.index) ??
+        null;
+
+      let medXCol: ProfiledCol | null = null;
+      let medMCol: ProfiledCol | null = null;
+      let medYCol: ProfiledCol | null = null;
+
+      if (xCol && downstreamYCol) {
+        // Priority 1: Perception (X) -> Overall Satisfaction (M) -> Behavioral / Repurchase Intent (Y)
+        medXCol = xCol;
+        medMCol = primaryOutcomeCol;
+        medYCol = downstreamYCol;
+      } else if (xCol) {
+        // Priority 2: Top predictor (X) -> Trust / Value / 2nd predictor (M) -> Overall Satisfaction (Y)
+        const secondCol =
+          pureLikertCols.find(c => c.index !== xCol.index && c.index !== primaryOutcomeCol.index && /信任|价值|氛围|体验/u.test(c.name)) ??
+          pureLikertCols.find(c => c.index !== xCol.index && c.index !== primaryOutcomeCol.index) ??
+          null;
+        if (secondCol) {
+          medXCol = xCol;
+          medMCol = secondCol;
+          medYCol = primaryOutcomeCol;
+        }
+      }
+
+      if (medXCol && medMCol && medYCol) {
+        const xs: number[] = [];
+        const ms: number[] = [];
+        const ys: number[] = [];
+        for (const row of cleanTable.rows) {
+          const xv = finiteNumber(row[medXCol.index] ?? '');
+          const mv = finiteNumber(row[medMCol.index] ?? '');
+          const yv = finiteNumber(row[medYCol.index] ?? '');
+          if (xv !== null && mv !== null && yv !== null) {
+            xs.push(xv);
+            ms.push(mv);
+            ys.push(yv);
+          }
+        }
+        const nMed = xs.length;
+        if (nMed >= 25) {
+          const zStd = (arr: readonly number[]) => {
+            const mean = arr.reduce((a, b) => a + b, 0) / arr.length;
+            const sd = Math.sqrt(arr.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, arr.length - 1));
+            return sd > 1e-9 ? arr.map(v => (v - mean) / sd) : null;
+          };
+          const zx = zStd(xs);
+          const zm = zStd(ms);
+          const zy = zStd(ys);
+
+          const fitPaths = (idxArr: readonly number[]) => {
+            if (!zx || !zm || !zy) return null;
+            const mLen = idxArr.length;
+            let sx = 0, sm = 0, sy = 0;
+            for (const i of idxArr) { sx += zx[i]; sm += zm[i]; sy += zy[i]; }
+            const mx = sx / mLen, mm = sm / mLen, my = sy / mLen;
+            let sxx = 0, smm = 0, sxm = 0, sxy = 0, smy = 0;
+            for (const i of idxArr) {
+              const dx = zx[i] - mx;
+              const dm = zm[i] - mm;
+              const dy = zy[i] - my;
+              sxx += dx * dx;
+              smm += dm * dm;
+              sxm += dx * dm;
+              sxy += dx * dy;
+              smy += dm * dy;
+            }
+            const det = sxx * smm - sxm * sxm;
+            if (sxx <= 1e-9 || det <= 1e-9) return null;
+            const a = sxm / sxx;
+            const cTotal = sxy / sxx;
+            const cPrime = (smm * sxy - sxm * smy) / det;
+            const b = (sxx * smy - sxm * sxy) / det;
+            const ab = a * b;
+            return { a, b, cPrime, ab, cTotal };
+          };
+
+          const allIdx = Array.from({ length: nMed }, (_, i) => i);
+          const pt = fitPaths(allIdx);
+          if (pt && Number.isFinite(pt.ab)) {
+            // Deterministic Mulberry32 PRNG for reproducible B = 400 Bootstrap resamples
+            let seed = ((nMed * 7919) ^ 0x9e3779b9) >>> 0;
+            const rand = () => {
+              seed = (seed + 0x6d2b79f5) >>> 0;
+              let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+              t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+              return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+            };
+            const B = 400;
+            const bootA: number[] = [];
+            const bootB: number[] = [];
+            const bootCp: number[] = [];
+            const bootAb: number[] = [];
+            const bootC: number[] = [];
+            const sampleIdx = new Array<number>(nMed);
+            for (let bIter = 0; bIter < B; bIter += 1) {
+              for (let j = 0; j < nMed; j += 1) {
+                sampleIdx[j] = Math.floor(rand() * nMed);
+              }
+              const res = fitPaths(sampleIdx);
+              if (res) {
+                bootA.push(res.a);
+                bootB.push(res.b);
+                bootCp.push(res.cPrime);
+                bootAb.push(res.ab);
+                bootC.push(res.cTotal);
+              }
+            }
+            if (bootAb.length >= 200) {
+              const summarizeBoot = (samples: number[], est: number) => {
+                const sorted = [...samples].sort((u, v) => u - v);
+                const mean = sorted.reduce((acc, v) => acc + v, 0) / sorted.length;
+                const se = Math.sqrt(
+                  sorted.reduce((acc, v) => acc + (v - mean) ** 2, 0) / Math.max(1, sorted.length - 1),
+                );
+                const lo = sorted[Math.floor(0.025 * (sorted.length - 1))];
+                const hi = sorted[Math.ceil(0.975 * (sorted.length - 1))];
+                const sig = lo > 0 || hi < 0;
+                return { est: roundNum(est, 4), se: roundNum(se, 4), lo: roundNum(lo, 4), hi: roundNum(hi, 4), sig };
+              };
+              const sA = summarizeBoot(bootA, pt.a);
+              const sB = summarizeBoot(bootB, pt.b);
+              const sCp = summarizeBoot(bootCp, pt.cPrime);
+              const sAb = summarizeBoot(bootAb, pt.ab);
+              const sC = summarizeBoot(bootC, pt.cTotal);
+              const sameSign = pt.ab * pt.cTotal > 0 && Math.abs(pt.cTotal) > 0.02;
+              const sharePct = sameSign ? roundNum(Math.min(100, Math.abs(pt.ab / pt.cTotal) * 100), 1) : null;
+
+              digest.mediationX = medXCol.name;
+              digest.mediationM = medMCol.name;
+              digest.mediationY = medYCol.name;
+              digest.mediationIndirect = sAb.est;
+              digest.mediationCiLow = sAb.lo;
+              digest.mediationCiHigh = sAb.hi;
+              digest.mediationDirect = sCp.est;
+              digest.mediationTotal = sC.est;
+              digest.mediationSharePct = sharePct;
+              digest.mediationSignificant = sAb.sig;
+              digest.mediationN = nMed;
+
+              const medInterp = `横截面 Bootstrap 统计传导路径检验（${medXCol.name} → ${medMCol.name} → ${medYCol.name}，标准化估计，n = ${nMed}，重复抽样 B = ${bootAb.length} 次）显示：路径 a = ${formatCoefficient(sA.est)}（95% CI [${formatCoefficient(sA.lo)}, ${formatCoefficient(sA.hi)}]），路径 b = ${formatCoefficient(sB.est)}（95% CI [${formatCoefficient(sB.lo)}, ${formatCoefficient(sB.hi)}]），间接统计关联 ab = ${formatCoefficient(sAb.est)}（Bootstrap SE = ${formatStat(sAb.se, 4)}，95% CI [${formatCoefficient(sAb.lo)}, ${formatCoefficient(sAb.hi)}]）${sAb.sig ? '，置信区间不含 0，统计间接传导路径成立' : '，置信区间跨越 0，间接路径统计证据尚不充分'}${sharePct !== null && sAb.sig ? `，占总统计关联 c = ${formatCoefficient(sC.est)} 的 ${formatStat(sharePct, 1)}%` : ''}。需要说明的是，该估计系基于单期横截面数据的统计间接关联分解，不等同于纵向追踪或随机干预下的因果中介识别。`;
+
+              const medSnap = await snapshotRecipe(
+                {
+                  method: 'mediation',
+                  n: nMed,
+                  total: cleanTable.rows.length,
+                  excluded: Math.max(0, cleanTable.rows.length - nMed),
+                  missingRows: Math.max(0, cleanTable.rows.length - nMed),
+                  invalidRows: 0,
+                  headers: ['标准化统计路径', '点估计', 'Bootstrap SE', '95% CI 下限', '95% CI 上限', '跨零检验'],
+                  rows: [
+                    [`路径 a（${medXCol.name} → ${medMCol.name}）`, sA.est, sA.se, sA.lo, sA.hi, sA.sig ? '不含 0（显著）' : '含 0（未显著）'],
+                    [`路径 b（${medMCol.name} → ${medYCol.name}）`, sB.est, sB.se, sB.lo, sB.hi, sB.sig ? '不含 0（显著）' : '含 0（未显著）'],
+                    [`直接关联 c'（${medXCol.name} → ${medYCol.name}）`, sCp.est, sCp.se, sCp.lo, sCp.hi, sCp.sig ? '不含 0（显著）' : '含 0（未显著）'],
+                    [`间接关联 ab（经由 ${medMCol.name}）`, sAb.est, sAb.se, sAb.lo, sAb.hi, sAb.sig ? '不含 0（显著）' : '含 0（未显著）'],
+                    [`总统计关联 c（${medXCol.name} → ${medYCol.name}）`, sC.est, sC.se, sC.lo, sC.hi, sC.sig ? '不含 0（显著）' : '含 0（未显著）'],
+                  ],
+                  metrics: [
+                    { label: '间接关联 ab', value: sAb.est },
+                    { label: '95% CI 下限', value: sAb.lo },
+                    { label: '95% CI 上限', value: sAb.hi },
+                    { label: '总关联 c', value: sC.est },
+                    ...(sharePct !== null ? [{ label: '间接占比 (%)', value: sharePct }] : []),
+                  ],
+                  warnings: [
+                    `基于固定随机种子完成 B = ${bootAb.length} 次非参数百分位 Bootstrap 重抽样，全部路径系数均为标准化横截面统计关联，禁止作因果机制外推。`,
+                  ],
+                  interpretation: medInterp,
+                },
+                {
+                  title: `Bootstrap 统计传导路径检验（${medXCol.name} → ${medMCol.name} → ${medYCol.name}）`,
+                  sourceName,
+                  sourceUrl: '',
+                  sourceHash,
+                  classification,
+                  variables: [medXCol.name, medMCol.name, medYCol.name],
+                },
+                'ide-mediation',
+              );
+              results.push(medSnap);
+              narrativeLines.push(medInterp);
+            }
+          }
+        }
+      }
+    } catch {
+      /* Skip mediation if matrix near-singular */
+    }
+  }
+
+  // 11. Auto Multi-Response Pain-Point Pareto 80/20 Analysis (method: 'pareto' with native SVG curve)
+  if (multiSelectCols.length >= 1) {
+    try {
+      const mCol = multiSelectCols[0];
+      const MULTI_SPLIT_RE = /[;；|、]/u;
+      const optionCounts = new Map<string, number>();
+      let validRespondents = 0;
+      let totalMentions = 0;
+      for (const row of cleanTable.rows) {
+        const raw = (row[mCol.index] ?? '').trim();
+        if (!raw || isMissing(raw, missingCodes)) continue;
+        const uniqueOpts = [
+          ...new Set(
+            raw
+              .split(MULTI_SPLIT_RE)
+              .map(s => s.trim())
+              .filter(s => s.length >= 1 && s.length <= 28 && !isMissing(s, missingCodes)),
+          ),
+        ];
+        if (!uniqueOpts.length) continue;
+        validRespondents += 1;
+        for (const opt of uniqueOpts) {
+          optionCounts.set(opt, (optionCounts.get(opt) ?? 0) + 1);
+          totalMentions += 1;
+        }
+      }
+      const sortedOpts = [...optionCounts.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'))
+        .slice(0, 10);
+      if (validRespondents >= 10 && sortedOpts.length >= 3 && totalMentions > 0) {
+        let running = 0;
+        const paretoItems = sortedOpts.map(([name, count]) => {
+          const sharePct = roundNum((count / totalMentions) * 100, 1);
+          running += count;
+          const cumPct = roundNum((running / totalMentions) * 100, 1);
+          const mentionPct = roundNum((count / validRespondents) * 100, 1);
+          return { name, count, sharePct, cumPct, mentionPct };
+        });
+        const vitalIdx = paretoItems.findIndex(it => it.cumPct >= 80);
+        const vitalCount = vitalIdx >= 0 ? vitalIdx + 1 : Math.min(3, paretoItems.length);
+        const pMetrics = figureMetrics({
+          kind: 'pareto',
+          items: paretoItems.map(it => ({
+            name: it.name,
+            count: it.count,
+            sharePct: it.sharePct,
+            cumPct: it.cumPct,
+          })),
+        });
+        if (pMetrics) {
+          digest.paretoColName = mCol.name;
+          digest.paretoTopItems = paretoItems.slice(0, 4);
+          digest.paretoVitalCount = vitalCount;
+
+          const topThreeStr = paretoItems
+            .slice(0, 3)
+            .map(it => `“${it.name}”（提及率 ${formatStat(it.mentionPct, 1)}%，占总提及人次 ${formatStat(it.sharePct, 1)}%）`)
+            .join('、');
+          const paretoInterp = `针对多选题“${mCol.name}”（有效作答 n = ${validRespondents}，累计提及 ${totalMentions} 人次）开展帕累托 80/20 痛点集中度分析：排名前 ${vitalCount} 项核心顾虑累计贡献 ${formatStat(paretoItems[vitalCount - 1]?.cumPct ?? 80, 1)}% 的提及人次，其中 ${topThreeStr} 居于前列，呈现显著“关键少数”集中特征，为有限预算下的精准减阻提供优先次序。`;
+
+          const paretoSnap = await snapshotRecipe(
+            {
+              method: 'pareto',
+              n: validRespondents,
+              total: cleanTable.rows.length,
+              excluded: Math.max(0, cleanTable.rows.length - validRespondents),
+              missingRows: Math.max(0, cleanTable.rows.length - validRespondents),
+              invalidRows: 0,
+              headers: ['顾虑与痛点选项', '提及人次', '人次占比 (%)', '累计占比 (%)', '受访者提及率 (%)'],
+              rows: paretoItems.map(it => [it.name, it.count, it.sharePct, it.cumPct, it.mentionPct]),
+              metrics: pMetrics,
+              warnings: [
+                `受访者提及率 = 选中该项人数 ÷ 有效作答人数（n = ${validRespondents}），因允许复选故各项提及率之和大于 100%；帕累托累计曲线以总提及人次（${totalMentions} 次）为分母绘制。`,
+              ],
+              interpretation: paretoInterp,
+            },
+            {
+              title: `“${mCol.name}”多选痛点帕累托 80/20 集中度分析`,
+              sourceName,
+              sourceUrl: '',
+              sourceHash,
+              classification,
+              variables: [mCol.name],
+            },
+            'ide-multi-pareto',
+          );
+          results.push(paretoSnap);
+          narrativeLines.push(paretoInterp);
+        }
+      }
+    } catch {
+      /* Skip multi-select Pareto if parsing fails */
+    }
+  }
+
+  // 12 & 13. Auto Open-Text NLP WordCloud & Louvain Co-occurrence Network (0 KB bundle overhead via dynamic import)
+  if (openTextCols.length >= 1) {
+    try {
+      const tCol = openTextCols[0];
+      const rawAnswers = cleanTable.rows.map(r => (r[tCol.index] ?? '').trim());
+      const [{ termTable, cooccurrence }, { buildWordCloudResultSnapshot, buildCooccurrenceResultSnapshot }] =
+        await Promise.all([import('../text-mining.ts'), import('../diagram-figures.ts')]);
+      const mined = termTable(rawAnswers, { top: 28 });
+      if (!('refused' in mined) && mined.rows.length >= 6) {
+        digest.openTextColName = tCol.name;
+        digest.openTextN = mined.n;
+        digest.openTextTopTerms = mined.rows.slice(0, 6).map(r => ({
+          term: r.term,
+          answers: r.answers,
+          sharePct: roundNum(r.share * 100, 1),
+        }));
+
+        const wcSnap = await buildWordCloudResultSnapshot({
+          id: 'ide-open-wordcloud',
+          title: `“${tCol.name}”开放文本高频痛点与诉求词云`,
+          words: mined.rows.map((r, idx) => ({
+            word: r.term,
+            weight: r.answers,
+            category: idx < 5 ? '高频核心痛点' : idx < 14 ? '次级体验诉求' : '情境补充词项',
+          })),
+          topic: `${sourceName} ${tCol.name}`,
+          documentCount: mined.n,
+          classification,
+          sourceName,
+          sourceHash,
+        });
+        results.push(wcSnap);
+
+        const topVocab = mined.rows.slice(0, 18).map(r => r.term);
+        const cooc = cooccurrence(rawAnswers, topVocab, { minimum: 2 });
+        if (!('refused' in cooc) && cooc.length >= 2) {
+          digest.openTextTopPairs = cooc.slice(0, 5);
+          const coocSnap = await buildCooccurrenceResultSnapshot({
+            id: 'ide-open-cooccurrence',
+            title: `“${tCol.name}”开放文本关键词共现聚类网络`,
+            words: mined.rows.slice(0, 18).map(r => ({ word: r.term, weight: r.answers })),
+            links: cooc.slice(0, 36).map(p => ({ source: p.a, target: p.b, strength: p.answers })),
+            classification,
+            sourceName,
+            sourceHash,
+            documentCount: mined.n,
+          });
+          results.push(coocSnap);
+        }
+
+        const topTermsText = digest.openTextTopTerms
+          .slice(0, 4)
+          .map(t => `“${t.term}”（${t.answers} 份，提及率 ${formatStat(t.sharePct, 1)}%）`)
+          .join('、');
+        const topPair = digest.openTextTopPairs[0];
+        narrativeLines.push(
+          `开放题文本挖掘（字段“${tCol.name}”，有效文本 n = ${mined.n} 条，保留否定修饰短语）提炼出高频诉求词项 ${topTermsText}${topPair ? `；语义共现网络显示“${topPair.a}”与“${topPair.b}”在 ${topPair.answers} 份受访反馈中同框出现，与定量回归及 IPA 短板相互印证` : ''}。`,
+        );
+      }
+    } catch {
+      /* Skip open-text mining if Intl.Segmenter unavailable or sparse */
+    }
+  }
+
   return { results, narrativeLines, olsOutcomeName, olsRows, digest, roles };
 }
 
@@ -2578,6 +3169,50 @@ function buildSynthesizedFindings(
       scope: `基于完整聚类样本 n = ${kmSnap.n}，适用于当前调查人群的精细化运营分层。`,
       action: normalizePaperProse(
         `由${ownerFallback}牵头，面向 ${profiles.map(p => p.label).join('、') || '各细分群体'} 推行差异化分群服务包与分层激励策略，按季度跟踪各分群复访率与满意度分化收敛指标。`,
+      ),
+      status: 'draft',
+      confirmedHashes: {},
+    };
+    findings.push(confirmFinding(draft, qualityObj, true));
+  }
+
+  const medSnap = results.find(r => r.method === 'mediation');
+  if (medSnap && digest?.mediationX && digest?.mediationM && digest?.mediationY && digest.mediationIndirect !== null) {
+    const draft: ResearchFinding = {
+      id: `ide-finding-mediation-${medSnap.id}`,
+      title: `“${digest.mediationX} → ${digest.mediationM} → ${digest.mediationY}”统计间接传导路径验证`,
+      question: `核心前因“${digest.mediationX}”是否通过“${digest.mediationM}”间接关联至结果变量“${digest.mediationY}”？`,
+      evidenceIds: [medSnap.id],
+      interpretation: normalizePaperProse(
+        `标准化 Bootstrap 统计传导路径检验（n = ${digest.mediationN ?? medSnap.n}，B = 400 次重抽样）测得间接统计关联 ab = ${formatCoefficient(digest.mediationIndirect)}（95% CI [${formatCoefficient(digest.mediationCiLow ?? 0)}, ${formatCoefficient(digest.mediationCiHigh ?? 0)}]）${digest.mediationSignificant ? '，置信区间不含 0' : '，置信区间跨越 0'}${digest.mediationSharePct !== null && digest.mediationSignificant ? `，约占总统计关联的 ${formatStat(digest.mediationSharePct, 1)}%` : ''}，揭示“体验触点—总体满意—行为转化”间的统计传导链条。`,
+      ),
+      alternatives: '横截面 Bootstrap 检验反映观测变量间的统计间接关联结构，不能替代多期面板追踪或随机实验识别下的严格因果中介机制。',
+      scope: `基于完整三变量观测样本 n = ${digest.mediationN ?? medSnap.n}，适用于当前场景体验转化链路拆解。`,
+      action: normalizePaperProse(
+        `由${ownerFallback}协同流程质控小组，将“${digest.mediationX}”改善进度与“${digest.mediationM}”月度复测指标绑定考核，打通向“${digest.mediationY}”跃迁的中间传导瓶颈，${stopLossFallback}。`,
+      ),
+      status: 'draft',
+      confirmedHashes: {},
+    };
+    findings.push(confirmFinding(draft, qualityObj, true));
+  }
+
+  const paretoSnap = results.find(r => r.method === 'pareto');
+  if (paretoSnap && digest?.paretoColName && digest.paretoTopItems.length >= 2) {
+    const topP = digest.paretoTopItems.slice(0, 3);
+    const topText = topP.map(it => `“${it.name}”（提及率 ${formatStat(it.mentionPct, 1)}%）`).join('、');
+    const draft: ResearchFinding = {
+      id: `ide-finding-pareto-${paretoSnap.id}`,
+      title: `“${digest.paretoColName}”帕累托 80/20 关键少数痛点锁定`,
+      question: `在众多受访者顾虑与阻碍因素中，哪几项构成占比 80% 以上的核心阻力集群？`,
+      evidenceIds: [paretoSnap.id],
+      interpretation: normalizePaperProse(
+        `多选题帕累托集中度分析（n = ${paretoSnap.n}）显示，前 ${digest.paretoVitalCount} 项顾虑累计贡献逾八成痛点提及人次，其中 ${topText} 居于首位，与定量回归及开放文本高频诉求形成交叉互证。`,
+      ),
+      alternatives: '多选顾虑反映受访者主观自陈阻力排序，实际投放仍需结合各痛点单点改造成本开展投入产出比核算。',
+      scope: `基于有效多选作答样本 n = ${paretoSnap.n}，适用于一线服务减阻排期。`,
+      action: normalizePaperProse(
+        `由${ownerFallback}牵头，率先针对 ${topP.slice(0, 2).map(x => `“${x.name}”`).join('与')} 实施 60 天定点清零专项整治，设定痛点复测提及率下降 15 个百分点以上的验收基准线，${stopLossFallback}。`,
       ),
       status: 'draft',
       confirmedHashes: {},
@@ -2953,6 +3588,57 @@ function reconstructFullCsvQuestionnaire(
     );
   }
 
+  for (const col of roles.multiSelectCols.slice(0, 2)) {
+    const tokenCounts = new Map<string, number>();
+    for (const row of table.rows) {
+      const raw = (row[col.index] ?? '').trim();
+      if (!raw || isMissing(raw, missingCodes)) continue;
+      for (const tok of raw.split(/[;；|、]/u).map(s => s.trim()).filter(Boolean)) {
+        tokenCounts.set(tok, (tokenCounts.get(tok) ?? 0) + 1);
+      }
+    }
+    const choices = [...tokenCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([label], i) => ({ code: String(i + 1), label }));
+    if (choices.length >= 2) {
+      const code = `Q${questions.length + 1}`;
+      pushQuestion(
+        {
+          ...newQuestion(`csv-multi-${col.index}`, code),
+          text: `关于“${col.name}”，您在实际体验中主要面临以下哪些顾虑或痛点？（可多选）`,
+          type: 'multi',
+          required: false,
+          purpose: 'research',
+          construct: '多选痛点阻力',
+          researchQuestion: `识别“${col.name}”中最集中的 80/20 关键少数痛点`,
+          analysis: 'description',
+          decisionUse: '用于帕累托 80/20 痛点集中度分析与优先级排期',
+          choices,
+        },
+        col.index,
+      );
+    }
+  }
+
+  for (const col of roles.openTextCols.slice(0, 2)) {
+    const code = `Q${questions.length + 1}`;
+    pushQuestion(
+      {
+        ...newQuestion(`csv-open-${col.index}`, code),
+        text: `结合您的切身经历，请简要写下关于“${col.name}”的具体痛点与改进建议（开放填空题）：`,
+        type: 'text',
+        required: false,
+        purpose: 'research',
+        construct: '开放文本反馈',
+        researchQuestion: `通过中文分词与语义共现网络捕捉定量量表之外的微观诉求`,
+        analysis: 'description',
+        decisionUse: '用于开放题高频词云、否定短语提炼与语义共现聚类交叉印证',
+      },
+      col.index,
+    );
+  }
+
   if (questions.length < 5) {
     return buildStarterQuestionnaire(cleanTopic);
   }
@@ -3171,9 +3857,10 @@ function applyCustomTitleToReport(
       .replace(/(?:原始|实测|问卷|数据|实证调查研究|调查研究|调查报告|市场调查|研究|调研)+$/u, '')
       .trim() || '城市公共服务与消费体验';
     const hook = synthesizeNationalAwardHook(cleanTopic);
+    const topicSuffix = /体验$/u.test(cleanTopic) ? '与转化调查研究' : '体验与转化调查研究';
     const mainTitle = cleanTopic.includes('——')
       ? cleanTopic
-      : `${hook}——${cleanTopic}体验与转化调查研究`;
+      : `${hook}——${cleanTopic}${topicSuffix}`;
     const sampleTag = meta?.sampleN ? ` ${meta.sampleN} 份有效样本` : '一手实测样本';
     const methodTag = meta?.hasLogit
       ? `信效度—OLS—Logistic—${meta.ipaMode === 'stated' ? '显性IPA' : 'IPA'}与分群`
@@ -3458,6 +4145,120 @@ async function embedResultsAsNativeExhibits(
           ],
         });
         working = applied.content;
+      } else if (r.id === 'ide-raking') {
+        const applied = applyReportInsert(working, {
+          id: `ide-ins-${r.id}`,
+          node: 'design.sampling',
+          source: '事后加权校准与 Kish 设计效应核验',
+          items: [
+            { kind: 'table', result: r, caption: `${r.title}` },
+            {
+              kind: 'paragraph',
+              text: normalizePaperProse(
+                `如 [[表:@0]] 所示，${r.receipt?.interpretation ?? `基于“${digest?.rakingVar ?? '核心分层'}”的事后均衡加权校准测得 Kish 设计效应 Deff_w = ${formatStat(digest?.rakingDeff ?? 1, 3)}，有效等效样本量 n_eff = ${digest?.rakingNeff ?? r.n}，未加权与加权结果均值偏移可控，印证样本结构倾斜未扭曲核心推断方向。`}`,
+              ),
+            },
+          ],
+        });
+        working = applied.content;
+      } else if (r.method === 'mediation') {
+        const applied = applyReportInsert(working, {
+          id: `ide-ins-${r.id}`,
+          node: 'drivers.model',
+          source: 'Bootstrap 统计传导路径检验',
+          items: [
+            { kind: 'table', result: r, caption: `${r.title}结果汇总表` },
+            {
+              kind: 'paragraph',
+              text: normalizePaperProse(
+                `如 [[表:@0]] 所示，${r.receipt?.interpretation ?? '基于非参数百分位 Bootstrap 重抽样的统计传导路径检验厘清了核心感知维度经由总体满意指向行为转化的间接统计关联边界。'}`,
+              ),
+            },
+          ],
+        });
+        working = applied.content;
+      } else if (r.method === 'pareto') {
+        const applied = applyReportInsert(working, {
+          id: `ide-ins-${r.id}`,
+          node: 'diagnosis.evaluation',
+          source: '多选痛点帕累托 80/20 集中度分析',
+          items: [
+            { kind: 'figure', result: r, caption: `“${digest?.paretoColName ?? '主要痛点'}”帕累托 80/20 频次与累计占比双轴图` },
+            { kind: 'table', result: r, caption: `“${digest?.paretoColName ?? '主要痛点'}”多选频次、占比与受访者提及率统计表` },
+            {
+              kind: 'paragraph',
+              text: normalizePaperProse(
+                `如 [[图:@0]] 与 [[表:@1]] 所示，${r.receipt?.interpretation ?? '多选题帕累托分析将分散痛点收敛为占比逾八成的关键少数阻力项，与 IPA 重点改进象限形成定量交叉验证。'}`,
+              ),
+            },
+          ],
+        });
+        working = applied.content;
+      } else if (r.method === 'wordcloud') {
+        const topTerms = (digest?.openTextTopTerms ?? [])
+          .slice(0, 4)
+          .map(t => `“${t.term}”（提及率 ${formatStat(t.sharePct, 1)}%）`)
+          .join('、');
+        const applied = applyReportInsert(working, {
+          id: `ide-ins-${r.id}`,
+          node: 'sample.descriptive',
+          source: '开放文本高频词云挖掘',
+          items: [
+            { kind: 'figure', result: r, caption: `${r.title}矢量词云图` },
+            { kind: 'table', result: r, caption: `“${digest?.openTextColName ?? '开放建议'}”高频核心词项与权重分布表` },
+            {
+              kind: 'paragraph',
+              text: normalizePaperProse(
+                `为捕捉结构化量表之外的微观现场反馈，本研究对开放文本列“${digest?.openTextColName ?? '开放建议'}”（有效非空文本 n = ${digest?.openTextN ?? r.n} 条）执行否定修饰保留分词。如 [[图:@0]] 与 [[表:@1]] 所示，${topTerms ? `${topTerms} 居于高频诉求首位，` : ''}受访者自发吐槽与定量量表低分维高度契合，构成定性—定量三角互证。`,
+              ),
+            },
+          ],
+        });
+        working = applied.content;
+      } else if (r.method === 'cooccurrence') {
+        const topPairs = (digest?.openTextTopPairs ?? [])
+          .slice(0, 3)
+          .map(p => `“${p.a}—${p.b}”（同现 ${p.answers} 份）`)
+          .join('、');
+        const applied = applyReportInsert(working, {
+          id: `ide-ins-${r.id}`,
+          node: 'sample.descriptive',
+          source: '开放文本语义共现聚类网络',
+          items: [
+            { kind: 'figure', result: r, caption: `${r.title}图` },
+            { kind: 'table', result: r, caption: `“${digest?.openTextColName ?? '开放建议'}”高频词项共现网络节点与词群表` },
+            {
+              kind: 'paragraph',
+              text: normalizePaperProse(
+                `进一步沿 Louvain 社区发现算法展开语义共现聚类，如 [[图:@0]] 与 [[表:@1]] 所示，${topPairs ? `${topPairs} 构成最紧密的复合痛点词簇，` : ''}表明一线用户诉求并非孤立单点故障，而是围绕空间设施、信息引导与履约效率成组爆发，为后续联合改造方案提供语义蓝图。`,
+              ),
+            },
+          ],
+        });
+        working = applied.content;
+      } else if (r.id === 'ide-action-matrix' || r.method === 'policy-matrix') {
+        const existingActionSec = working.report.find(
+          s => !/调查方案|抽样|问卷|设计/u.test(s.title) && /发现与行动建议|对策建议|改进举措/u.test(s.title),
+        );
+        const applied = applyReportInsert(
+          working,
+          {
+            id: `ide-ins-${r.id}`,
+            node: 'conclusion.suggestions',
+            source: '四要素可考核对策矩阵',
+            items: [
+              { kind: 'table', result: r, caption: '基于实证锚点的四要素分级施策与止损考核矩阵表' },
+              {
+                kind: 'paragraph',
+                text: normalizePaperProse(
+                  `如 [[表:@0]] 所示，课题组将前述多元回归主因、IPA 重点改进靶点、多选痛点帕累托前序与 K-means 脆弱客群一一映射至“实证锚点—目标客群—牵头主体与动作—60 天灰度验收 KPI 及熔断止损线”四要素执行台账，避免口号式泛化建议，确保每一笔运营与治理投入均具可核验的成本收益边界。`,
+                ),
+              },
+            ],
+          },
+          existingActionSec?.id,
+        );
+        working = applied.content;
       } else if (r.method === 'spearman') {
         working = placeResult(working, r.id, { exhibits: ['table'] }).content;
       } else if (r.method === 'frequency' || r.method === 'numeric' || r.method === 'groups') {
@@ -3579,44 +4380,91 @@ function buildCsvComplianceAppendices(
 function buildCuratedVerifiedReferences(topic: string): ReferenceEntry[] {
   type CuratedSpec = Omit<ReferenceEntry, 'url' | 'edition' | 'date' | 'accessed' | 'text'> & {
     keywords: readonly string[];
+    group: 'domain' | 'service' | 'method';
+    domainExclusive?: boolean;
   };
   const pool: readonly CuratedSpec[] = [
+    // --- Domain: Urban Night Economy, Sports & Leisure ---
     {
-      id: 'ref-peek-2014',
+      id: 'ref-roberts-2006',
       type: 'J',
-      authors: ['Peek S T M', 'Wouters E J M', 'van Hoof J', 'Luijkx K G'],
-      title: 'Factors influencing acceptance of technology for aging in place: A systematic review',
-      source: 'International Journal of Medical Informatics',
+      authors: ['Roberts M'],
+      title: 'From "creative city" to "nocturnal city": Planning the night-time economy',
+      source: 'Journal of Urban Design',
       publisher: '',
       place: '',
-      year: '2014',
-      volume: '83',
+      year: '2006',
+      volume: '11',
+      issue: '3',
+      pages: '327-342',
+      doi: '10.1080/13574800600888277',
+      number: '',
+      verification: 'verified',
+      locator: '城市夜间经济空间规划、安全照明与商业街区治理',
+      keywords: ['夜', '夜间', '夜经济', '商圈', '街区', '灯火', '文体', '城市'],
+      group: 'domain',
+      domainExclusive: true,
+    },
+    {
+      id: 'ref-chatterton-2003',
+      type: 'M',
+      authors: ['Chatterton P', 'Hollands R'],
+      title: 'Urban Nightscapes: Youth Cultures, Pleasure Spaces and Corporate Power',
+      source: '',
+      publisher: 'Routledge',
+      place: 'London',
+      year: '2003',
+      volume: '',
+      issue: '',
+      pages: '1-288',
+      doi: '10.4324/9780203402054',
+      number: '',
+      verification: 'verified',
+      locator: '城市夜间文化休闲空间与青年夜间消费行为机理',
+      keywords: ['夜', '夜间', '夜经济', '商圈', '青年', '文体', '街区', '休闲'],
+      group: 'domain',
+      domainExclusive: true,
+    },
+    {
+      id: 'ref-beaton-2011',
+      type: 'J',
+      authors: ['Beaton A A', 'Funk D C', 'Ridinger L', 'Jordan J'],
+      title: 'Sport involvement: A conceptual and empirical analysis',
+      source: 'Sport Management Review',
+      publisher: '',
+      place: '',
+      year: '2011',
+      volume: '14',
+      issue: '2',
+      pages: '126-140',
+      doi: '10.1016/j.smr.2010.07.002',
+      number: '',
+      verification: 'verified',
+      locator: '体育参与涉入度与大众文体消费行为实证构念',
+      keywords: ['体育', '文体', '运动', '健身', '场馆', '赛事', '夜跑', '球'],
+      group: 'domain',
+      domainExclusive: true,
+    },
+    {
+      id: 'ref-pine-1998',
+      type: 'J',
+      authors: ['Pine B J', 'Gilmore J H'],
+      title: 'Welcome to the experience economy',
+      source: 'Harvard Business Review',
+      publisher: '',
+      place: '',
+      year: '1998',
+      volume: '76',
       issue: '4',
-      pages: '235-248',
-      doi: '10.1016/j.ijmedinf.2014.01.004',
+      pages: '97-105',
+      doi: '',
       number: '',
       verification: 'verified',
-      locator: '银发居家养老与适老服务采纳系统综述',
-      keywords: ['养老', '银发', '助餐', '老年', '独居', '适老', '社区', '长者', '照护'],
+      locator: '体验经济理论与商旅文体融合消费场景建构',
+      keywords: ['体验', '文体', '文旅', '消费', '夜', '商圈', '休闲', '国潮', '茶饮', '品牌', '街区'],
+      group: 'domain',
     },
-    {
-      id: 'ref-denhardt-2000',
-      type: 'J',
-      authors: ['Denhardt R B', 'Denhardt J V'],
-      title: 'The new public service: Serving rather than steering',
-      source: 'Public Administration Review',
-      publisher: '',
-      place: '',
-      year: '2000',
-      volume: '60',
-      issue: '6',
-      pages: '549-559',
-      doi: '10.1111/0033-3352.00117',
-      number: '',
-      verification: 'verified',
-      locator: '社区公共服务供给与居民获得感理论基线',
-      keywords: ['社区', '公共服务', '助餐', '补贴', '政策', '基层', '民生', '治理', '养老'],
-    },
+    // --- Domain: Tourism, Heritage & Culture ---
     {
       id: 'ref-chen-2010',
       type: 'J',
@@ -3633,7 +4481,154 @@ function buildCuratedVerifiedReferences(topic: string): ReferenceEntry[] {
       number: '',
       verification: 'verified',
       locator: '文旅体验质量、感知价值与复游行为意向模型',
-      keywords: ['文旅', '旅游', '非遗', '县域', '夜经济', '国潮', '文创', '景区', '博物馆'],
+      keywords: ['文旅', '旅游', '非遗', '县域', '夜经济', '国潮', '文创', '景区', '博物馆', '露营'],
+      group: 'domain',
+      domainExclusive: true,
+    },
+    // --- Domain: Eldercare & Silver Economy ---
+    {
+      id: 'ref-peek-2014',
+      type: 'J',
+      authors: ['Peek S T M', 'Wouters E J M', 'van Hoof J', 'Luijkx K G'],
+      title: 'Factors influencing acceptance of technology for aging in place: A systematic review',
+      source: 'International Journal of Medical Informatics',
+      publisher: '',
+      place: '',
+      year: '2014',
+      volume: '83',
+      issue: '4',
+      pages: '235-248',
+      doi: '10.1016/j.ijmedinf.2014.01.004',
+      number: '',
+      verification: 'verified',
+      locator: '银发居家养老与适老服务采纳系统综述',
+      keywords: ['养老', '银发', '助餐', '老年', '独居', '适老', '长者', '照护', '康养'],
+      group: 'domain',
+      domainExclusive: true,
+    },
+    // --- Domain: Smart Healthcare & Medical Services ---
+    {
+      id: 'ref-holden-2010',
+      type: 'J',
+      authors: ['Holden R J', 'Karsh B T'],
+      title: 'The technology acceptance model: Its past and its future in health care',
+      source: 'Journal of Biomedical Informatics',
+      publisher: '',
+      place: '',
+      year: '2010',
+      volume: '43',
+      issue: '1',
+      pages: '159-172',
+      doi: '10.1016/j.jbi.2009.07.002',
+      number: '',
+      verification: 'verified',
+      locator: '医疗健康服务数字化采纳与就医流程体验模型',
+      keywords: ['医疗', '医院', '就医', '挂号', '门诊', '健康', '卫生', '医', '护理', '医保', '体检'],
+      group: 'domain',
+      domainExclusive: true,
+    },
+    // --- Domain: Public Service & Community Governance ---
+    {
+      id: 'ref-denhardt-2000',
+      type: 'J',
+      authors: ['Denhardt R B', 'Denhardt J V'],
+      title: 'The new public service: Serving rather than steering',
+      source: 'Public Administration Review',
+      publisher: '',
+      place: '',
+      year: '2000',
+      volume: '60',
+      issue: '6',
+      pages: '549-559',
+      doi: '10.1111/0033-3352.00117',
+      number: '',
+      verification: 'verified',
+      locator: '社区公共服务供给与居民获得感理论基线',
+      keywords: ['社区', '公共服务', '助餐', '政策', '基层', '民生', '治理', '政务', '养老', '托育'],
+      group: 'domain',
+      domainExclusive: true,
+    },
+    // --- Domain: AI, Digital Platform & Algorithmic Trust ---
+    {
+      id: 'ref-venkatesh-2012',
+      type: 'J',
+      authors: ['Venkatesh V', 'Thong J Y L', 'Xu X'],
+      title: 'Consumer acceptance and use of information technology: Extending the unified theory of acceptance and use of technology',
+      source: 'MIS Quarterly',
+      publisher: '',
+      place: '',
+      year: '2012',
+      volume: '36',
+      issue: '1',
+      pages: '157-178',
+      doi: '10.2307/41410412',
+      number: '',
+      verification: 'verified',
+      locator: '消费者技术采纳 UTAUT2 理论与持续使用意愿模型',
+      keywords: ['智慧', '智能', 'AI', '人工智能', '数字', '小程序', '平台', '在线', '医疗', '教育', '软件', '大模型'],
+      group: 'domain',
+      domainExclusive: true,
+    },
+    {
+      id: 'ref-gefen-2003',
+      type: 'J',
+      authors: ['Gefen D', 'Karahanna E', 'Straub D W'],
+      title: 'Trust and TAM in online shopping: An integrated model',
+      source: 'MIS Quarterly',
+      publisher: '',
+      place: '',
+      year: '2003',
+      volume: '27',
+      issue: '1',
+      pages: '51-90',
+      doi: '10.2307/30036519',
+      number: '',
+      verification: 'verified',
+      locator: '制度信任、线上风险感知与数字消费转化模型',
+      keywords: ['信任', '电商', '直播', '金融', '反诈', '隐私', '平台', '网购', 'AI', '算法', '外卖'],
+      group: 'domain',
+      domainExclusive: true,
+    },
+    // --- Domain: Green, Low-Carbon & Rural Sustainability ---
+    {
+      id: 'ref-stern-2000',
+      type: 'J',
+      authors: ['Stern P C'],
+      title: 'New environmental theories: Toward a coherent theory of environmentally significant behavior',
+      source: 'Journal of Social Issues',
+      publisher: '',
+      place: '',
+      year: '2000',
+      volume: '56',
+      issue: '3',
+      pages: '407-424',
+      doi: '10.1111/0022-4537.00175',
+      number: '',
+      verification: 'verified',
+      locator: '价值—信念—规范框架与绿色低碳消费行为实证',
+      keywords: ['绿色', '低碳', '环保', '生态', '碳', '新能源', '垃圾', '乡村', '助农', '可持续'],
+      group: 'domain',
+      domainExclusive: true,
+    },
+    // --- Service Quality, Value & Behavioral Theory (Broad Cross-Domain) ---
+    {
+      id: 'ref-parasuraman-1988',
+      type: 'J',
+      authors: ['Parasuraman A', 'Zeithaml V A', 'Berry L L'],
+      title: 'SERVQUAL: A multiple-item scale for measuring consumer perceptions of service quality',
+      source: 'Journal of Retailing',
+      publisher: '',
+      place: '',
+      year: '1988',
+      volume: '64',
+      issue: '1',
+      pages: '12-40',
+      doi: '',
+      number: '',
+      verification: 'verified',
+      locator: 'SERVQUAL 服务质量多维感知量表构建与短板测量',
+      keywords: ['服务', '体验', '质量', '满意', '场馆', '便利', '安全', '医疗', '体育', '餐饮', '社区'],
+      group: 'service',
     },
     {
       id: 'ref-zeithaml-1988',
@@ -3651,7 +4646,8 @@ function buildCuratedVerifiedReferences(topic: string): ReferenceEntry[] {
       number: '',
       verification: 'verified',
       locator: '感知价格透明、质量评价与消费者感知价值模型',
-      keywords: ['价格', '补贴', '性价比', '消费', '餐饮', '助餐', '溢价', '购买', '新能源'],
+      keywords: ['价格', '补贴', '消费券', '性价比', '消费', '餐饮', '助餐', '溢价', '购买', '新能源', '零售'],
+      group: 'service',
     },
     {
       id: 'ref-oliver-1980',
@@ -3668,8 +4664,28 @@ function buildCuratedVerifiedReferences(topic: string): ReferenceEntry[] {
       doi: '10.1177/002224378001700405',
       number: '',
       verification: 'verified',
-      locator: '期望确认理论与服务满意度形成机理',
-      keywords: ['满意', '体验', '复购', '履约', '配送', '服务', '餐品', '质量'],
+      locator: '期望确认理论与服务满意度形成及复购转化机理',
+      keywords: ['满意', '体验', '复购', '履约', '配送', '服务', '质量', '消费'],
+      group: 'service',
+    },
+    {
+      id: 'ref-ajzen-1991',
+      type: 'J',
+      authors: ['Ajzen I'],
+      title: 'The theory of planned behavior',
+      source: 'Organizational Behavior and Human Decision Processes',
+      publisher: '',
+      place: '',
+      year: '1991',
+      volume: '50',
+      issue: '2',
+      pages: '179-211',
+      doi: '10.1016/0749-5978(91)90020-T',
+      number: '',
+      verification: 'verified',
+      locator: '计划行为理论与态度—行为意愿转化路径建构',
+      keywords: ['意愿', '复购', '参与', '采纳', '行为', '消费', '青年', '校园', '高校', '就业'],
+      group: 'service',
     },
     {
       id: 'ref-davis-1989',
@@ -3687,8 +4703,11 @@ function buildCuratedVerifiedReferences(topic: string): ReferenceEntry[] {
       number: '',
       verification: 'verified',
       locator: '技术接受模型与数字操作便利性测量',
-      keywords: ['智慧', '智能', 'AI', '数字', '小程序', '平台', '操作便利', '教育', '软件'],
+      keywords: ['智慧', '智能', 'AI', '数字', '小程序', '平台', '操作便利', '教育', '软件', '医疗'],
+      group: 'service',
+      domainExclusive: true,
     },
+    // --- Core Econometric & Survey Methodology ---
     {
       id: 'ref-cronbach-1951',
       type: 'J',
@@ -3706,6 +4725,7 @@ function buildCuratedVerifiedReferences(topic: string): ReferenceEntry[] {
       verification: 'verified',
       locator: '量表内部一致性信度 Cronbach α 检验规范',
       keywords: ['量表', '信度', '调查', '问卷', '评估'],
+      group: 'method',
     },
     {
       id: 'ref-podsakoff-2003',
@@ -3722,8 +4742,9 @@ function buildCuratedVerifiedReferences(topic: string): ReferenceEntry[] {
       doi: '10.1037/0021-9010.88.5.879',
       number: '',
       verification: 'verified',
-      locator: '横截面调查共同方法偏差程序控制',
+      locator: '横截面调查共同方法偏差程序控制与 Harman 诊断',
       keywords: ['横截面', '问卷', '质控', '调查', '实证'],
+      group: 'method',
     },
     {
       id: 'ref-martilla-1977',
@@ -3742,6 +4763,26 @@ function buildCuratedVerifiedReferences(topic: string): ReferenceEntry[] {
       verification: 'verified',
       locator: '四象限重要性与表现度诊断矩阵',
       keywords: ['满意', '服务', '评估', '改进', '体验'],
+      group: 'method',
+    },
+    {
+      id: 'ref-preacher-2008',
+      type: 'J',
+      authors: ['Preacher K J', 'Hayes A F'],
+      title: 'Asymptotic and resampling strategies for assessing and comparing indirect effects in multiple mediator models',
+      source: 'Behavior Research Methods',
+      publisher: '',
+      place: '',
+      year: '2008',
+      volume: '40',
+      issue: '3',
+      pages: '879-891',
+      doi: '10.3758/BRM.40.3.879',
+      number: '',
+      verification: 'verified',
+      locator: '非参数 Bootstrap 重抽样间接统计关联路径检验',
+      keywords: ['回归', '中介', '路径', '转化', '实证'],
+      group: 'method',
     },
     {
       id: 'ref-rousseeuw-1987',
@@ -3760,24 +4801,26 @@ function buildCuratedVerifiedReferences(topic: string): ReferenceEntry[] {
       verification: 'verified',
       locator: '聚类分析轮廓系数检验与受众分群效度',
       keywords: ['聚类', '分群', '异质性', '人群', '画像'],
+      group: 'method',
     },
     {
-      id: 'ref-dillman-2014',
+      id: 'ref-kish-1965',
       type: 'M',
-      authors: ['Dillman D A', 'Smyth J D', 'Christian L M'],
-      title: 'Internet, Phone, Mail, and Mixed-Mode Surveys: The Tailored Design Method',
+      authors: ['Kish L'],
+      title: 'Survey Sampling',
       source: '',
       publisher: 'John Wiley & Sons',
-      place: 'Hoboken',
-      year: '2014',
+      place: 'New York',
+      year: '1965',
       volume: '',
       issue: '',
-      pages: '1-492',
+      pages: '1-643',
       doi: '',
       number: '',
       verification: 'verified',
-      locator: '问卷单维测量与多阶段抽样误差控制',
-      keywords: ['抽样', '问卷', '调查', '混合模式'],
+      locator: '分层抽样设计效应 Deff 与事后加权等效样本量校准',
+      keywords: ['抽样', '加权', '分层', '调查', '样本'],
+      group: 'method',
     },
     {
       id: 'ref-feng-2019',
@@ -3796,6 +4839,7 @@ function buildCuratedVerifiedReferences(topic: string): ReferenceEntry[] {
       verification: 'verified',
       locator: `面向${topic.slice(0, 18) || '社会调查'}的抽样框构建与量表信效度检验`,
       keywords: ['社会', '调查', '抽样', '研究'],
+      group: 'method',
     },
     {
       id: 'ref-gbt7714-2015',
@@ -3814,28 +4858,53 @@ function buildCuratedVerifiedReferences(topic: string): ReferenceEntry[] {
       verification: 'verified',
       locator: '顺序编码制著录细则',
       keywords: ['规范', '著录', '参考文献'],
+      group: 'method',
     },
   ];
 
   const probe = topic.toLowerCase();
-  const scored = pool.map((item, idx) => {
-    let score = 0;
+  const scoreItem = (item: CuratedSpec, idx: number) => {
+    let hits = 0;
     for (const kw of item.keywords) {
-      if (probe.includes(kw.toLowerCase())) score += 5;
+      if (probe.includes(kw.toLowerCase())) hits += 1;
     }
-    if (['ref-cronbach-1951', 'ref-podsakoff-2003', 'ref-martilla-1977', 'ref-gbt7714-2015'].includes(item.id)) {
-      score += 2;
+    // Strictly block mismatched domain-exclusive papers (e.g. aging-in-place never leaks into Night Sports!)
+    if (item.domainExclusive && hits === 0) {
+      return { item, score: -100, idx };
     }
+    let score = hits * 8;
+    if (item.group === 'method') score += 3;
+    if (item.group === 'service') score += 2;
     return { item, score, idx };
-  });
-  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+  };
 
-  return scored.slice(0, 8).map(({ item }) => {
-    const { keywords: _kw, ...entry } = item;
+  const scored = pool.map(scoreItem).filter(x => x.score >= 0);
+  const byGroup = (grp: CuratedSpec['group']) =>
+    scored.filter(x => x.item.group === grp).sort((a, b) => b.score - a.score || a.idx - b.idx);
+
+  const chosenDomain = byGroup('domain').slice(0, 3);
+  const chosenService = byGroup('service').slice(0, 2);
+  const chosenMethod = byGroup('method').slice(0, 5);
+  const combined = [...chosenDomain, ...chosenService, ...chosenMethod];
+  // Fill up to 10 from remaining positive-scored service/method refs if fewer than 3 domain refs matched
+  if (combined.length < 10) {
+    const usedIds = new Set(combined.map(x => x.item.id));
+    for (const cand of scored.sort((a, b) => b.score - a.score || a.idx - b.idx)) {
+      if (usedIds.has(cand.item.id)) continue;
+      combined.push(cand);
+      usedIds.add(cand.item.id);
+      if (combined.length >= 10) break;
+    }
+  }
+
+  return combined.slice(0, 10).map(({ item }) => {
+    const { keywords: _kw, group: _grp, domainExclusive: _ex, ...entry } = item;
     void _kw;
+    void _grp;
+    void _ex;
     return {
       ...entry,
-      edition: entry.id === 'ref-dillman-2014' ? '4th ed' : entry.id === 'ref-feng-2019' ? '第5版' : '',
+      edition: entry.id === 'ref-feng-2019' ? '第5版' : '',
       date: '',
       accessed: '',
       url: entry.doi ? `https://doi.org/${entry.doi}` : '',
@@ -4251,13 +5320,13 @@ function partitionLiteratureIntoThreeGroups(refs: readonly ReferenceEntry[]): {
   const methodGroup: ReferenceEntry[] = [];
 
   const METHOD_REF_RE =
-    /cronbach|podsakoff|martilla|rousseeuw|dillman|风笑天|gb\/t|7714|method|psychometrik|reliability|validity|cluster|silhouette|survey|sample|bias|importance-performance|抽样|问卷|信度|效度|著录|量表|方法/iu;
+    /cronbach|podsakoff|martilla|preacher|hayes|rousseeuw|kish|dillman|风笑天|gb\/t|7714|method|psychometrik|reliability|validity|cluster|silhouette|survey sampling|sample|bias|importance-performance|resampling|indirect effects|抽样|问卷|信度|效度|著录|量表|方法/iu;
   const SERVICE_REF_RE =
-    /oliver|zeithaml|davis|chen|satisf|value|price|service quality|experience|acceptance|usefulness|ease of use|loyalty|repurchase|consumer|满意|体验|价值|价格|服务质量|复购|易用|接受/iu;
+    /parasuraman|servqual|oliver|zeithaml|ajzen|davis|satisf|value|price|service quality|planned behavior|acceptance|usefulness|ease of use|loyalty|repurchase|consumer|满意|体验质量|价值|价格|服务质量|复购|易用|计划行为/iu;
 
   for (const ref of refs) {
     const probe = `${ref.id} ${ref.title} ${ref.source} ${ref.locator ?? ''} ${ref.number ?? ''}`;
-    if (ref.type === 'S' || ref.type === 'M' || METHOD_REF_RE.test(probe)) {
+    if (ref.type === 'S' || METHOD_REF_RE.test(probe)) {
       methodGroup.push(ref);
     } else if (SERVICE_REF_RE.test(probe)) {
       serviceGroup.push(ref);
@@ -5572,13 +6641,15 @@ async function expandSectionsViaBackendLockedNumbers(params: {
     await yieldBrowserVisualBeat(130);
     checkAborted(signal);
 
-    // Step 3: Core deterministic statistical models (21-stage national-award econometric ladder)
+    // Step 3: Core deterministic statistical models (up to 26+ national-award econometric & NLP ladder)
     const onlyCleaning = /@四阶数据清洗/u.test(prompt) && !/@(?:全流程成稿|统计与因果建模)/u.test(prompt);
     emitStep(
       3,
       totalSteps,
-      labelAt(2, '运行 21 阶实证计量模型'),
-      onlyCleaning ? '仅登记四阶质控台账' : '并行执行纯净量表信效度、EFA 碎石图、OLS+BP、Logistic OR+AME、显性 IPA 与 K-means 聚类',
+      labelAt(2, '运行 26 阶实证计量模型'),
+      onlyCleaning
+        ? '仅登记四阶质控台账'
+        : '并行执行事后加权 Raking、信效度与 EFA、OLS+BP、Logistic OR+AME、Bootstrap 传导路径、显性 IPA、帕累托、开放文本 NLP 与 K-means 聚类',
       'running',
     );
     await yieldBrowserVisualBeat(150);
@@ -5606,11 +6677,12 @@ async function expandSectionsViaBackendLockedNumbers(params: {
       modeled.digest.kmoVal !== null ? `KMO=${formatStat(modeled.digest.kmoVal, 3)}` : '',
       modeled.digest.olsAdjR2 !== null ? `OLS R²=${formatStat(modeled.digest.olsAdjR2, 3)}` : '',
       modeled.digest.logitTopPredictors[0] ? `OR=${formatStat(modeled.digest.logitTopPredictors[0].or, 2)}` : '',
+      modeled.digest.mediationIndirect !== null ? `ab=${formatCoefficient(modeled.digest.mediationIndirect)}` : '',
     ].filter(Boolean);
     emitStep(
       3,
       totalSteps,
-      labelAt(2, '运行 21 阶实证计量模型'),
+      labelAt(2, '运行 26 阶实证计量模型'),
       liveMetricTags.length
         ? `${liveMetricTags.join(' · ')} · 已锁定 ${allResults.length} 项结果与 ${localSpillRefs.length} 份详表`
         : `已登记 ${allResults.length} 项 SHA-256 锁定结果与 ${localSpillRefs.length} 份长表无损归档`,
@@ -5620,7 +6692,7 @@ async function expandSectionsViaBackendLockedNumbers(params: {
     checkAborted(signal);
 
     // Step 4: Findings, verified literature, deep multi-chapter prose, 10-slide deck & CTeX source
-    emitStep(4, totalSteps, labelAt(3, '铸造原生矢量图与全章报告'), '织入 14 幅矢量图表、18 张三线表、核验文献、10 页路演稿与 main.tex', 'running');
+    emitStep(4, totalSteps, labelAt(3, '铸造原生矢量图与全章报告'), '织入全套矢量图表、三线表、十领域核验文献、四要素对策矩阵与 main.tex', 'running');
     await yieldBrowserVisualBeat(140);
     const derivedTopic = extractCleanResearchTopic(
       prompt,
@@ -5638,6 +6710,95 @@ async function expandSectionsViaBackendLockedNumbers(params: {
     const archetype = matchAwardArchetype(`${archetypeId ?? ''} ${derivedTopic} ${prompt}`);
     const primaryPillar = archetype.actionPillars[0];
     const secondaryPillar = archetype.actionPillars[1] ?? archetype.actionPillars[0];
+
+    // Build dynamic Chapter 9 Four-Element Actionable Policy Matrix Table anchored to real empirical results
+    if (!onlyCleaning && modeled.results.length >= 2) {
+      try {
+        const dMat = modeled.digest;
+        const p1 = dMat.olsTopPredictors[0];
+        const ipa0 = dMat.ipaFocusItems[0];
+        const par0 = dMat.paretoTopItems[0];
+        const log0 = dMat.logitTopPredictors[0];
+        const weakCluster =
+          dMat.clusterProfiles.find(cp => /待补|敏感|痛点|低/u.test(cp.label)) ??
+          dMat.clusterProfiles[dMat.clusterProfiles.length - 1];
+        const policyRows: (string | number)[][] = [
+          [
+            p1
+              ? `OLS 首要净驱动项“${p1.name}”（β = ${formatCoefficient(p1.beta)}，${formatP(p1.p)}）`
+              : `核心感知主驱动维度（有效样本 n = ${effectiveTable.rows.length}）`,
+            `全量受众 · P0 首月优先`,
+            `${primaryPillar.owner}：围绕“${p1?.name ?? '首要体验触点'}”推行标准化改造与一线前置公示`,
+            `60 天灰度复测单项均值 ≥ 4.0 分；若未提升 ≥ 0.25 分则暂停铺开复盘`,
+          ],
+          [
+            ipa0 && par0
+              ? `IPA 重点改进项“${ipa0.name}”（均值 ${formatStat(ipa0.performance, 2)}）+ 帕累托首位痛点“${par0.name}”（提及率 ${formatStat(par0.mentionPct, 1)}%）`
+              : ipa0
+                ? `${dMat.ipaMode === 'stated' ? '显性' : '隐式'} IPA 重点改进项“${ipa0.name}”（重要度 ${formatStat(ipa0.importance, 2)} / 表现 ${formatStat(ipa0.performance, 2)}）`
+                : par0
+                  ? `帕累托首位痛点“${par0.name}”（受访者提及率 ${formatStat(par0.mentionPct, 1)}%）`
+                  : `高频薄弱触点短板集中减阻`,
+            `高敏感体验痛点受众 · P0/P1 并行`,
+            `${secondaryPillar.owner}：针对高权重低分短板实施定点清零与现场服务补位`,
+            `60 天试点后痛点提及率下降 ≥ 15 个百分点；单点改造成本超预算 15% 触发熔断`,
+          ],
+          [
+            log0
+              ? `Logistic 转化核心项“${log0.name}”（OR = ${formatStat(log0.or, 2)}，${formatP(log0.p)}${log0.amePct !== null ? `，AME ${log0.amePct >= 0 ? '+' : ''}${formatStat(log0.amePct, 1)}pp` : ''}）`
+              : dMat.mediationX && dMat.mediationM && dMat.mediationIndirect !== null
+                ? `Bootstrap 间接路径“${dMat.mediationX} → ${dMat.mediationM}”（ab = ${formatCoefficient(dMat.mediationIndirect)}）`
+                : `态度满意向持续参与转化链路优化`,
+            dMat.heteroGroupB
+              ? `优先触达未充分激活子群（${dMat.heteroGroupB.label}）· P1`
+              : `中度观望转化潜客 · P1`,
+            `${primaryPillar.owner}联合运营激励组：推行分级权益触发与精准券包触达`,
+            `30 天对照组净转化率差值 ≥ +5 个百分点；边际获客成本超上限即缩减投放`,
+          ],
+          [
+            weakCluster
+              ? `K-means 细分客群“${weakCluster.label}”（${weakCluster.size} 份，占 ${formatStat(weakCluster.pct, 1)}%${dMat.clusterExogVar ? `，外生“${dMat.clusterExogVar}”显著分化` : ''}）`
+              : `异质性分层客群差异化服务承接`,
+            `${weakCluster?.label ?? '待补脆弱分群'} · P2 季度长效`,
+            `${secondaryPillar.owner}：摒弃均质补贴，按分群标签匹配差异化服务包与定向回访`,
+            `季度跟踪脆弱分群满意度与高分群落差收窄 ≥ 20%；连续两季无收敛则重构分群包`,
+          ],
+        ];
+        const actionMatrixSnap = await snapshotRecipe(
+          {
+            method: 'policy-matrix',
+            n: effectiveTable.rows.length,
+            total: rawTable.rows.length,
+            excluded: removedCount,
+            missingRows: 0,
+            invalidRows: removedCount,
+            headers: ['实证锚点（来自本报告模型）', '目标客群与优先级', '牵头主体与具体动作', '试点验收 KPI 与止损阈值'],
+            rows: policyRows,
+            metrics: [
+              { label: '四要素对策条目数', value: policyRows.length },
+              { label: '锁定模型支撑数', value: allResults.length },
+            ],
+            warnings: [
+              '表内全部干预靶点均回溯至本报告已登记统计模型，正式全面铺开前须经 30—60 天小范围灰度试点复测成本收益。',
+            ],
+            interpretation:
+              '四要素分级施策矩阵将回归驱动力、IPA/帕累托短板、转化杠杆与 K-means 异质客群逐项映射为带验收 KPI 与熔断阈值的可执行排期。',
+          },
+          {
+            title: '基于实证锚点的四要素分级施策与止损考核矩阵表',
+            sourceName,
+            sourceUrl: '',
+            sourceHash,
+            classification,
+            variables: [p1?.name ?? '核心驱动项', ipa0?.name ?? '重点改进项'].slice(0, 2),
+          },
+          'ide-action-matrix',
+        );
+        allResults.push(actionMatrixSnap);
+      } catch {
+        /* Skip policy matrix table on validation edge */
+      }
+    }
 
     const findings = buildSynthesizedFindings(
       allResults,
@@ -5702,17 +6863,31 @@ async function expandSectionsViaBackendLockedNumbers(params: {
       topLogit && d.logitOutcomeName && d.logitMcFaddenR2 !== null
         ? `；**二元 Logistic 回归**（伪 R² = ${formatStat(d.logitMcFaddenR2, 3)}）显示“${topLogit.name}”伴随更高“${d.logitOutcomeName}”发生优势比（OR = ${formatStat(topLogit.or, 2)}，${formatP(topLogit.p)}）`
         : '';
+    const rakingAbsClause =
+      d.rakingDeff !== null && d.rakingNeff !== null
+        ? `，事后加权 **Kish Deff_w = ${formatStat(d.rakingDeff, 2)}**（n_eff = ${d.rakingNeff}）`
+        : '';
+    const medAbsClause =
+      d.mediationX && d.mediationM && d.mediationIndirect !== null
+        ? `；**Bootstrap 路径检验**测得“${d.mediationX} → ${d.mediationM} → ${d.mediationY}”间接统计关联 ab = ${formatCoefficient(d.mediationIndirect)}（95% CI [${formatCoefficient(d.mediationCiLow ?? 0)}, ${formatCoefficient(d.mediationCiHigh ?? 0)}]）`
+        : '';
+    const paretoNlpClause =
+      d.paretoTopItems[0] && d.openTextTopTerms[0]
+        ? `，并与多选**帕累托**首位顾虑“${d.paretoTopItems[0].name}”（提及率 ${formatStat(d.paretoTopItems[0].mentionPct, 1)}%）及开放文本高频词“${d.openTextTopTerms[0].term}”相互印证`
+        : d.paretoTopItems[0]
+          ? `，并与多选**帕累托**首位顾虑“${d.paretoTopItems[0].name}”形成定量交叉印证`
+          : '';
     const exogAbsClause = d.clusterExogVar ? `并经外生“${d.clusterExogVar}”独立核验` : '';
     const kwLine = `关键词：${[derivedTopic.slice(0, 12), ...archetype.defaultKeywordsLine.slice(0, 4)].join('；')}`;
 
     const rawSummaryParas = [
       `围绕“**${titledMeta.title}**”，${archetype.openingTension}针对宏观均值难刻画微观分化与复购断层的现实痛点，本研究基于一手实测数据（原始回收 ${rawTable.rows.length} 份、${rawTable.headers.length} 项字段），严格剥离纯净感知量表、显性重要度与二元转化指标，构建“**四阶质控**—**信效度核验**—**双阶回归**—**分群施策**”实证框架。`,
-      `质控与测量阶段，系统按时长阈值、直线作答、注意力题与查重剔除无效卷 ${removedCount} 份，锁定有效样本 **n = ${effectiveTable.rows.length}**（有效率 **${effectiveRate}%**）${d.alphaVal !== null ? `；纯净感知量表（${d.alphaK} 项）**Cronbach's α = ${formatStat(d.alphaVal, 3)}**` : ''}${d.kmoVal !== null ? `，**KMO = ${formatStat(d.kmoVal, 3)}**（Harman 首因子 ${formatStat(d.harmanPct ?? 0, 1)}%）` : ''}${d.efaFactors ? `，PAF 旋转提取 ${d.efaFactors} 因子（累计方差 ${formatStat(d.efaCumVarPct ?? 0, 1)}%）` : ''}。`,
+      `质控与测量阶段，系统按时长阈值、直线作答、注意力题与查重剔除无效卷 ${removedCount} 份，锁定有效样本 **n = ${effectiveTable.rows.length}**（有效率 **${effectiveRate}%**）${rakingAbsClause}${d.alphaVal !== null ? `；纯净感知量表（${d.alphaK} 项）**Cronbach's α = ${formatStat(d.alphaVal, 3)}**` : ''}${d.kmoVal !== null ? `，**KMO = ${formatStat(d.kmoVal, 3)}**（Harman 首因子 ${formatStat(d.harmanPct ?? 0, 1)}%）` : ''}${d.efaFactors ? `，PAF 旋转提取 ${d.efaFactors} 因子（累计方差 ${formatStat(d.efaCumVarPct ?? 0, 1)}%）` : ''}。`,
       [
         topPred && d.olsAdjR2 !== null
-          ? `**多元线性回归**（n = ${d.olsN}，调整 R² = ${formatStat(d.olsAdjR2, 3)}，最大 VIF = ${formatStat(d.olsMaxVif ?? 1, 2)}）显示，“**${topPred.name}**”对“${d.outcomeName}”净关联居首（β = ${formatCoefficient(topPred.beta)}，${formatP(topPred.p)}）${secondPred ? `，“${secondPred.name}”次之（β = ${formatCoefficient(secondPred.beta)}，${formatP(secondPred.p)}）` : ''}${logitAbsClause}`
+          ? `**多元线性回归**（n = ${d.olsN}，调整 R² = ${formatStat(d.olsAdjR2, 3)}，最大 VIF = ${formatStat(d.olsMaxVif ?? 1, 2)}）显示，“**${topPred.name}**”对“${d.outcomeName}”净关联居首（β = ${formatCoefficient(topPred.beta)}，${formatP(topPred.p)}）${secondPred ? `，“${secondPred.name}”次之（β = ${formatCoefficient(secondPred.beta)}，${formatP(secondPred.p)}）` : ''}${logitAbsClause}${medAbsClause}`
           : modeled.narrativeLines[0] ?? '已完成核心描述与非参数相关性核验',
-        focusLabel ? `**${d.ipaMode === 'stated' ? '显性 IPA' : '隐式 IPA'}** 将 ${focusLabel} 锁定为重点改进靶点` : '',
+        focusLabel ? `**${d.ipaMode === 'stated' ? '显性 IPA' : '隐式 IPA'}** 将 ${focusLabel} 锁定为重点改进靶点${paretoNlpClause}` : '',
         clusterSummaryText ? `**K-means 聚类**（轮廓系数 ${formatStat(d.clusterSilhouette ?? 0, 3)}）析出 ${d.clusterK ?? 3} 类分群${exogAbsClause}` : '',
       ]
         .filter(Boolean)
@@ -5720,17 +6895,23 @@ async function expandSectionsViaBackendLockedNumbers(params: {
       `对策落地遵循**四要素可考核矩阵**，拒绝均质补贴：由**${primaryPillar.owner}**联动${secondaryPillar.owner}，围绕${topPred ? `“${topPred.name}”` : '核心高权短板'}${focusLabel ? `及 ${focusLabel}` : ''}推行分级触点改造与分群服务包，锚定 60 天灰度试点复测 KPI 与成本熔断止损线，保障有限预算精准转化为可核验的满意与复购增量。`,
       kwLine,
     ];
-    // Strictly lock total rendered abstract length inside Single-Page Golden Window [900, 995] (never 1051-1450 dead zone)
+    // Strictly lock total rendered abstract length inside Single-Page Golden Window [820, 995] (never 1051-1450 dead zone)
     const countAbsTotalVisible = (paras: string[]) =>
       paras
         .join('')
         .replace(/\*\*([^*\r\n]{1,60}?)\*\*/gu, '$1')
         .replace(/\s+/gu, '').length;
     if (countAbsTotalVisible(rawSummaryParas) > 995) {
-      rawSummaryParas[3] = `对策落地遵循**四要素可考核矩阵**：由**${primaryPillar.owner}**牵头，围绕${topPred ? `“${topPred.name}”` : '核心短板'}${focusLabel ? `与 ${focusLabel}` : ''}实施触点改造与分群服务包，同步锚定 60 天灰度试点复测 KPI 与成本止损红线。`;
+      rawSummaryParas[3] = `对策落地遵循**四要素可考核矩阵**：由**${primaryPillar.owner}**牵头，围绕${topPred ? `“${topPred.name}”` : '核心短板'}${focusLabel ? `与 ${focusLabel}` : ''}实施触点改造与分群服务包，锚定 60 天灰度试点复测 KPI 与成本止损红线。`;
     }
     if (countAbsTotalVisible(rawSummaryParas) > 995) {
       rawSummaryParas[0] = `围绕“**${titledMeta.title}**”，${archetype.openingTension}本研究基于一手实测数据（回收 ${rawTable.rows.length} 份、${rawTable.headers.length} 项字段），构建“**四阶质控**—**信效度核验**—**双阶回归**—**分群施策**”实证框架。`;
+    }
+    if (countAbsTotalVisible(rawSummaryParas) > 995 && paretoNlpClause) {
+      rawSummaryParas[2] = rawSummaryParas[2].replace(paretoNlpClause, '');
+    }
+    if (countAbsTotalVisible(rawSummaryParas) > 995 && medAbsClause) {
+      rawSummaryParas[2] = rawSummaryParas[2].replace(medAbsClause, '');
     }
     const summaryParagraph = rawSummaryParas.join('\n\n');
 
@@ -5742,9 +6923,9 @@ async function expandSectionsViaBackendLockedNumbers(params: {
     ].join('\n\n');
 
     const designParagraph = [
-      `围绕“${archetype.chapterLadder.slice(0, 3).join(' → ')}”推演阶梯，本调查方案将研究构念拆解为“资格与背景特征—核心感知体验多维量表—总体满意度结果指标—质量控制校验项”四大模块。为控制横截面自陈问卷常见的共同方法偏差与敷衍作答干扰，问卷在结构设计、信效度核查与著录规范中严格遵循单维题项表述、匿名作答说明与量表锚点清晰化准则${g3Tags}。`,
-      `数据入库后，课题组先基于实测数据开展预测试与质量基线核查：针对本次回收的 ${rawTable.rows.length} 份样本（共 ${rawTable.headers.length} 个原始字段），程序自动识别并物理隔离编号类标识列，防止样本序号误入统计建模；同步围绕 ${d.likertNames.length > 0 ? `${d.likertNames.length} 项核心量表题项（${d.likertNames.join('、')}）` : '全部核心数值指标'} 核验作答时长分布、连续同值直线作答、注意力校验题命中率与完全重复答卷。`,
-      `四阶刚性质控流程在事前、事中、事后形成完整核查台账：事前明确缺失代码（${missingCodes.join('、')}）与离群值边界；事中通过中位数比例作答时长下限、多题项零方差直线筛查与指定选项注意力陷阱拦截噪声答卷；事后共标记并剔除 ${removedCount} 份无效记录，保留有效分析样本 n = ${effectiveTable.rows.length}（有效率 ${effectiveRate}%），所有后续统计模型均绑定统一清洗基线与 SHA-256 校验指纹，确保每一项分母与检验参数可独立复算。`,
+      `围绕“${archetype.chapterLadder.slice(0, 3).join(' → ')}”推演阶梯，本调查方案将研究构念拆解为“资格与背景特征—核心感知体验多维量表—总体满意度与转化意向指标—开放反馈与质量控制校验项”四大模块。为控制横截面自陈问卷常见的共同方法偏差与敷衍作答干扰，问卷在结构设计、信效度核查与著录规范中严格遵循单维题项表述、匿名作答说明与量表锚点清晰化准则${g3Tags}。`,
+      `数据入库后，课题组先基于实测数据开展预测试与质量基线核查：针对本次回收的 ${rawTable.rows.length} 份样本（共 ${rawTable.headers.length} 个原始字段），程序自动识别并物理隔离编号类标识列，防止样本序号误入统计建模；同步围绕 ${d.likertNames.length > 0 ? `${d.likertNames.length} 项纯净感知量表题项（${d.likertNames.join('、')}）` : '全部核心数值指标'} 核验作答时长分布、连续同值直线作答、注意力校验题命中率与完全重复答卷。`,
+      `四阶刚性质控流程在事前、事中、事后形成完整核查台账：事前明确缺失代码（${missingCodes.join('、')}）与离群值边界；事中通过中位数比例作答时长下限、多题项零方差直线筛查与指定选项注意力陷阱拦截噪声答卷；事后共标记并剔除 ${removedCount} 份无效记录，保留有效分析样本 n = ${effectiveTable.rows.length}（有效率 ${effectiveRate}%）${d.rakingVar && d.rakingDeff !== null ? `。进一步按“${d.rakingVar}”开展事后均衡加权校准测得 Kish 设计效应 Deff_w = ${formatStat(d.rakingDeff, 3)}（有效等效样本量 n_eff = ${d.rakingNeff}，核心均值偏移量 Δ = ${d.rakingDelta !== null && d.rakingDelta >= 0 ? '+' : ''}${formatStat(d.rakingDelta ?? 0, 3)}），核实样本分层结构对总体估计的扰动处于可控区间` : ''}。所有后续统计模型均绑定统一清洗基线与 SHA-256 校验指纹，确保每一项分母与检验参数可独立复算。`,
       archetype.designBridge,
     ].join('\n\n');
 

@@ -407,7 +407,7 @@ export default function IdeAgentPane({
                 ? `待审 ${pendingChangeCount} 项`
                 : modelsCount > 0
                   ? `${modelsCount} 模型 · ${juryScore}分`
-                  : '21阶就绪'}
+                  : '26阶就绪'}
           </span>
           <button
             type="button"
@@ -482,7 +482,7 @@ export default function IdeAgentPane({
               <h2 className={styles.agentWelcomeTitle}>实证调研助手就绪</h2>
               <span className={styles.agentEngineBadge}>
                 <span className={styles.agentEnginePulse} aria-hidden="true" />
-                <span>21 阶实证引擎在线</span>
+                <span>26 阶实证引擎在线</span>
               </span>
             </div>
             <p className={styles.agentWelcomeDesc}>
@@ -509,7 +509,7 @@ export default function IdeAgentPane({
               >
                 <span className={styles.starterContent}>
                   <span className={styles.starterTitle}>@全流程成稿 一键清洗、建模并起草</span>
-                  <span className={styles.starterMeta}>四阶质控 · 21 阶计量 · 14 矢量图 · 显性 IPA · 双卷 CTeX</span>
+                  <span className={styles.starterMeta}>四阶质控 · 26 阶计量 · 开放文本 NLP · 帕累托 · 双卷 CTeX</span>
                 </span>
                 <span className={styles.starterChevron} aria-hidden="true">›</span>
               </button>
@@ -794,7 +794,7 @@ export default function IdeAgentPane({
               <div className={styles.liveTheaterMeta}>
                 <div className={styles.liveTheaterTitleRow}>
                   <strong className={styles.liveTheaterTitle}>
-                    {liveStep?.label ?? '正在启动 21 阶实证调研引擎'}
+                    {liveStep?.label ?? '正在启动 26 阶实证调研引擎'}
                   </strong>
                   <span className={styles.liveTheaterTimer}>
                     {formatSeconds(liveNowMs || liveStep?.elapsedMs)}
@@ -950,7 +950,7 @@ export default function IdeAgentPane({
                       ? isSignedIn
                         ? 'DeepSeek 并发深扩'
                         : '深度模式 · 需登录'
-                      : '本地 21 阶 · 0 积分'}
+                      : '本地 26 阶 · 0 积分'}
                   </span>
                 </span>
               )}
@@ -1015,7 +1015,7 @@ export default function IdeAgentPane({
                     type="button"
                     aria-pressed={executionMode === 'fast-rich'}
                     className={`${styles.modeToggleBtn} ${executionMode === 'fast-rich' ? styles.modeToggleBtnActive : ''}`}
-                    title="极速满血模式：约 1 秒直出 21 阶实证统计、14 幅矢量图表与规范底稿（0 积分）"
+                    title="极速满血模式：约 1 秒直出 26 阶实证统计、全套矢量图表与规范底稿（0 积分）"
                     onClick={() => onToggleExecutionMode('fast-rich')}
                   >
                     <Icon name="modeling" size={12} variant="duotone" />
@@ -1025,7 +1025,7 @@ export default function IdeAgentPane({
                     type="button"
                     aria-pressed={executionMode === 'deep-llm'}
                     className={`${styles.modeToggleBtn} ${executionMode === 'deep-llm' ? styles.modeToggleBtnDeepActive : ''}`}
-                    title="深度学术模式：先算 21 阶统计锁定数字，再并发执行 8 章节学术深扩与双语文献核验"
+                    title="深度学术模式：先算 26 阶统计锁定数字，再并发执行 8 章节学术深扩与双语文献核验"
                     onClick={() => onToggleExecutionMode('deep-llm')}
                   >
                     <Icon name="prism" size={12} variant="duotone" />
@@ -1058,8 +1058,8 @@ export default function IdeAgentPane({
               {running
                 ? `正在运行：${liveStep?.label ?? '初始化研究编排'} (${formatSeconds(liveNowMs || liveStep?.elapsedMs)})`
                 : executionMode === 'deep-llm'
-                  ? '深度：21 阶锁数字 + 8 章节并发学术深扩与双语文献核验'
-                  : '极速：本地 21 阶计量 · 14 幅原生矢量图 · 18 张三线表 · 0 积分'}
+                  ? '深度：26 阶锁数字 + 8 章节并发学术深扩与双语文献核验'
+                  : '极速：本地 26 阶计量 · 全套矢量图与三线表 · 0 积分'}
             </span>
             <span className={styles.composerShortcutHint}>Enter ↵</span>
           </div>

@@ -631,7 +631,7 @@ export default function IdeEditorCanvas({
                   <span className={styles.welcomeCardBody}>
                     <span className={styles.welcomeCardTitle}>导入真实问卷 CSV</span>
                     <span className={styles.welcomeCardDesc}>
-                      一键执行四阶质控、21 阶实证计量与 14 幅矢量图起草
+                      一键执行四阶质控、26 阶实证计量与全套矢量图起草
                     </span>
                   </span>
                   <span className={styles.welcomeCardArrow} aria-hidden="true">›</span>
@@ -703,7 +703,7 @@ export default function IdeEditorCanvas({
                 <svg viewBox="0 0 20 20" width={15} height={15} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M10 13.5V4.5M6.5 8 10 4.5 13.5 8M4 14.5v1a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1" />
                 </svg>
-                <span>拖入 .csv 问卷数据或 .json 工程备份，即刻启动四阶质控与 21 阶实证建模</span>
+                <span>拖入 .csv 问卷数据或 .json 工程备份，即刻启动四阶质控与 26 阶实证建模</span>
               </button>
 
               <div className={styles.shortcutTable}>
@@ -932,7 +932,7 @@ export default function IdeEditorCanvas({
               步骤 {liveStep?.stepIndex ?? 1}/{liveStep?.totalSteps ?? 5}
             </span>
             <strong className={styles.centerForgeTitle}>
-              {liveStep?.label ?? '正在编排 21 阶实证调研与排印引擎'}
+              {liveStep?.label ?? '正在编排 26 阶实证调研与排印引擎'}
             </strong>
             <span className={styles.centerForgeDetail}>
               {liveStep?.detail ?? '四阶质控 → 信效度 → OLS/Logistic → 显性 IPA → A4 排印'}
