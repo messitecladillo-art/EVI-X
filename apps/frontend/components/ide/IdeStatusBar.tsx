@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from '@/components/agent/icons';
 import styles from './IdeWorkbench.module.css';
 
 export type IdeExportKind =
@@ -103,9 +104,7 @@ export default function IdeStatusBar({
             }
             onClick={onMountOrSyncLocalFolder}
           >
-            <svg viewBox="0 0 16 16" width={12} height={12} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M2.2 4.4A1.2 1.2 0 0 1 3.4 3.2h2.8l1.3 1.5h5.1a1.2 1.2 0 0 1 1.2 1.2v5.7a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2V4.4Z" />
-            </svg>
+            <Icon name="folder-sync" size={13} variant="duotone" />
             <span>{localFolderName ? `本地目录: ${localFolderName}` : '挂载本地目录'}</span>
           </button>
         )}
@@ -116,8 +115,17 @@ export default function IdeStatusBar({
           title="查看报告体检与待修复项 (Ctrl+J)"
           onClick={onToggleProblems}
         >
-          <span className={styles.statusMono}>
-            ⊗ {errorCount} ⚠ {warningCount}
+          <span className={styles.statusMono} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            {errorCount > 0 ? (
+              <>
+                <Icon name="status-error" size={13} variant="duotone" />
+                <span>{errorCount}</span>
+              </>
+            ) : (
+              <Icon name="status-pass" size={13} variant="duotone" />
+            )}
+            <Icon name="status-warn" size={13} variant="duotone" />
+            <span>{warningCount}</span>
           </span>
           <span>·</span>
           <span className={styles.statusMono}>
@@ -158,9 +166,7 @@ export default function IdeStatusBar({
           title="查看赛队算力余额与账号服务"
           onClick={onOpenServices}
         >
-          <svg viewBox="0 0 16 16" width={11} height={11} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M9 1.8 3.6 9h4.2L7 14.2 12.4 7H8.2L9 1.8Z" />
-          </svg>
+          <Icon name="bolt" size={13} variant="duotone" />
           <span>算力</span>
         </button>
 

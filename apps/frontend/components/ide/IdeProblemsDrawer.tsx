@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { Icon } from '@/components/agent/icons';
 import styles from './IdeWorkbench.module.css';
 
 export type IdeProblemItem = {
@@ -80,8 +81,10 @@ export default function IdeProblemsDrawer({
               className={styles.problemBatchFixBtn}
               disabled={running}
               onClick={() => onBatchQuickFix(fixableVisible)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
             >
-              ✨ 批量修复 ({fixableVisible.length})
+              <Icon name="spark-gold" size={13} variant="duotone" />
+              <span>批量修复 ({fixableVisible.length})</span>
             </button>
           )}
           <button
@@ -91,7 +94,7 @@ export default function IdeProblemsDrawer({
             title="收起面板 (Ctrl+J)"
             onClick={onClose}
           >
-            ×
+            <Icon name="close" size={14} variant="outline" />
           </button>
         </div>
       </header>
@@ -112,8 +115,9 @@ export default function IdeProblemsDrawer({
                 <span
                   className={item.severity === 'error' ? styles.problemErr : styles.problemWarn}
                   aria-hidden="true"
+                  style={{ display: 'inline-flex', alignItems: 'center' }}
                 >
-                  {item.severity === 'error' ? '⊗' : '⚠'}
+                  <Icon name={item.severity === 'error' ? 'status-error' : 'status-warn'} size={14} variant="duotone" />
                 </span>
                 <span className={styles.problemText} style={{ fontWeight: 500 }}>
                   {item.label}

@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useId, useMemo, useReducer, useState } from 'react';
+import { AtelierGlyph } from '@/components/icons/AtelierGlyph';
 import { newQuestion, newQuestionnaire } from '@/lib/questionnaire';
 import { generatePanel, PANEL_TEMPLATES } from '@/lib/silicon/persona';
 import { demoRun } from '@/lib/silicon/run';
@@ -98,12 +99,15 @@ export function sampleSummary(mode: SampleMode) {
 }
 
 function ViewIcon({ view }: { view: DemoView }) {
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-    {view === 'questionnaire' ? <><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="m8 8 1 1 2-2m-3 6 1 1 2-2m3-4h2m-2 5h2M8 17h8"/></>
-      : view === 'sample' ? <><path d="M4 20h16M6 17v-5m6 5V5m6 12V9"/><circle cx="6" cy="9" r="1"/><circle cx="18" cy="6" r="1"/></>
-      : view === 'report' ? <><path d="M14 3H6a1 1 0 0 0-1 1v16h14V8l-5-5Z"/><path d="M14 3v5h5M8 12h8m-8 4h6"/></>
-      : <><circle cx="12" cy="12" r="8"/><path d="m10 8.5 6 3.5-6 3.5V8.5Z"/></>}
-  </svg>;
+  const iconName =
+    view === 'questionnaire'
+      ? 'questionnaire'
+      : view === 'sample'
+        ? 'modeling'
+        : view === 'report'
+          ? 'editorial'
+          : 'silicon';
+  return <AtelierGlyph name={iconName} size={17} variant="duotone" />;
 }
 
 const VIEW_LABELS: Record<DemoView, string> = { questionnaire: '问卷设计', sample: '样本核验', report: '报告预览', live: '预测试演示' };

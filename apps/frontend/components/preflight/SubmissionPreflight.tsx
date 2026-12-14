@@ -67,6 +67,112 @@ function loadPreflightCitationProvenance(): Promise<CitationProvenanceModule | n
   return cachedPreflightCitationPromise;
 }
 
+type PreflightGlyphName =
+  | 'prism'
+  | 'blind-mask'
+  | 'compliance'
+  | 'page-limit'
+  | 'provenance'
+  | 'export-hd'
+  | 'editorial'
+  | 'fingerprint';
+
+function PreflightGlyph({
+  name,
+  size = 18,
+  tile = false,
+}: {
+  name: PreflightGlyphName;
+  size?: number;
+  tile?: boolean;
+}) {
+  const svg = (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.55}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      shapeRendering="geometricPrecision"
+      aria-hidden="true"
+      className={styles.glyphSvg}
+    >
+      {name === 'prism' && (
+        <>
+          <polygon points="12 2.8 20.4 17.6 3.6 17.6" className={styles.glyphTint} stroke="none" />
+          <polygon points="12 2.8 20.4 17.6 3.6 17.6" />
+          <path d="M12 2.8v14.8M7.6 13.4h8.8" strokeOpacity={0.78} />
+          <circle cx="12" cy="13.4" r="1.4" className={styles.glyphGoldFill} stroke="none" />
+        </>
+      )}
+      {name === 'blind-mask' && (
+        <>
+          <path d="M12 3.2L4.8 6.2v5.4c0 4.6 3.1 8.1 7.2 9.2 4.1-1.1 7.2-4.6 7.2-9.2V6.2L12 3.2z" className={styles.glyphTint} stroke="none" />
+          <path d="M12 3.2L4.8 6.2v5.4c0 4.6 3.1 8.1 7.2 9.2 4.1-1.1 7.2-4.6 7.2-9.2V6.2L12 3.2z" />
+          <path d="M8.4 11.4c1-1.1 2.2-1.7 3.6-1.7s2.6.6 3.6 1.7c-1 1.1-2.2 1.7-3.6 1.7s-2.6-.6-3.6-1.7z" />
+          <path d="M8.5 14.5l7-6.2" className={styles.glyphGoldStroke} />
+        </>
+      )}
+      {name === 'compliance' && (
+        <>
+          <path d="M12 3L5 6v5.2c0 4.8 3.1 8.2 7 9.6 3.9-1.4 7-4.8 7-9.6V6l-7-3z" className={styles.glyphTint} stroke="none" />
+          <path d="M12 3L5 6v5.2c0 4.8 3.1 8.2 7 9.6 3.9-1.4 7-4.8 7-9.6V6l-7-3z" />
+          <path d="M8.8 11.9l2.2 2.2 4.4-4.5" className={styles.glyphGoldStroke} strokeWidth={1.75} />
+        </>
+      )}
+      {name === 'page-limit' && (
+        <>
+          <rect x="4.5" y="3.5" width="11" height="15" rx="1.8" className={styles.glyphTint} stroke="none" />
+          <rect x="4.5" y="3.5" width="11" height="15" rx="1.8" />
+          <path d="M8.5 7.5h4.5M8.5 10.8h4.5M8.5 14.1h3" strokeOpacity={0.75} />
+          <path d="M18.5 6.5v11.5a2 2 0 0 1-2 2H8" />
+          <circle cx="18.5" cy="6.5" r="1.5" className={styles.glyphGoldFill} stroke="none" />
+        </>
+      )}
+      {name === 'provenance' && (
+        <>
+          <circle cx="6.8" cy="6.8" r="2.6" className={styles.glyphTint} stroke="none" />
+          <circle cx="6.8" cy="6.8" r="2.6" />
+          <circle cx="17.2" cy="17.2" r="2.6" className={styles.glyphTint} stroke="none" />
+          <circle cx="17.2" cy="17.2" r="2.6" />
+          <circle cx="17.2" cy="6.8" r="2.1" className={styles.glyphGoldStroke} />
+          <path d="M9.2 8.2l5.6 7.4M9.4 6.8h5.7M17.2 8.9v5.7" />
+        </>
+      )}
+      {name === 'export-hd' && (
+        <>
+          <rect x="4" y="13.5" width="16" height="6.5" rx="2" className={styles.glyphTint} stroke="none" />
+          <path d="M12 15V4.5M8.2 8.2L12 4.5l3.8 3.7" className={styles.glyphGoldStroke} strokeWidth={1.7} />
+          <path d="M4.5 14.5v3.2a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3.2" />
+        </>
+      )}
+      {name === 'editorial' && (
+        <>
+          <path d="M5 4.5h10.5L19 8v11.5H5V4.5z" className={styles.glyphTint} stroke="none" />
+          <path d="M5 4.5h10.5L19 8v11.5H5V4.5z" />
+          <path d="M15.5 4.5V8H19" />
+          <path d="M8.2 11.4h7.6M8.2 14.8h5.2" className={styles.glyphGoldStroke} />
+        </>
+      )}
+      {name === 'fingerprint' && (
+        <>
+          <circle cx="12" cy="12" r="8" className={styles.glyphTint} stroke="none" />
+          <path d="M7.5 11.8a4.5 4.5 0 0 1 9 0c0 2.6-.7 4.9-1.9 6.5" />
+          <path d="M10 11.8a2 2 0 0 1 4 0c0 2.1-.6 4-1.5 5.4" className={styles.glyphGoldStroke} />
+          <path d="M5.2 12a6.8 6.8 0 0 1 13.6 0c0 1.9-.4 3.6-1 5" strokeOpacity={0.7} />
+        </>
+      )}
+    </svg>
+  );
+  if (tile) {
+    return <span className={styles.glyphTile} aria-hidden="true">{svg}</span>;
+  }
+  return svg;
+}
+
 const STATIC_SIX_PILLAR_PREVIEW: ReadonlyArray<{
   id: string;
   label: string;
@@ -1181,8 +1287,8 @@ export default function SubmissionPreflight({
   const manualCount = report?.coverage.filter(item => item.status !== 'checked').length || 0;
   return <div className={styles.root + (standalone ? ' ' + styles.standalone : '')} data-theme={theme}>
     {standalone && <a className="skip-link" href="#preflight-main">跳到主要内容</a>}
-    {standalone && <header className={styles.siteNav}><Link className={styles.brand} href="/">证见 <span>EVI-X</span></Link><nav aria-label="页面导航"><Link href="/agent">智能研究台 ↗</Link><ThemeToggle theme={theme}/></nav></header>}
-    {standalone && <div className={styles.intro}><div><p className={styles.eyebrow}>提交准备 · 文稿体检</p><h1>提交前体检<span>。</span></h1><p className={styles.subtitle}>检查作者信息、批注、隐藏页与身份残留，核对第十七届正本 65 页与独立附录分卷规范。</p></div><div className={styles.introTag}><span aria-hidden="true">↗</span> 本地检查 · 免费使用</div></div>}
+    {standalone && <header className={styles.siteNav}><Link className={styles.brand} href="/"><PreflightGlyph name="prism" tile size={18} /><span>证见 <span>EVI-X</span></span></Link><nav aria-label="页面导航"><Link href="/agent">智能研究台 ↗</Link><ThemeToggle theme={theme}/></nav></header>}
+    {standalone && <div className={styles.intro}><div><p className={styles.eyebrow}>提交准备 · 文稿体检</p><h1>提交前体检<span>。</span></h1><p className={styles.subtitle}>检查作者信息、批注、隐藏页与身份残留，核对第十七届正本 65 页与独立附录分卷规范。</p></div><div className={styles.introTag}><PreflightGlyph name="blind-mask" size={14} /> 本地检查 · 免费使用</div></div>}
     <section
       className={styles.card}
       data-testid="preflight-campus-funnel-strip"
@@ -1191,6 +1297,48 @@ export default function SubmissionPreflight({
       <div className={styles.cardHeading}>
         <h2>高校赛队免密钥确定性公开体检总览</h2>
         <span data-testid="preflight-zero-compute-badge">零算力消耗 · 免费开放</span>
+      </div>
+      <div className={styles.kpiGrid}>
+        <div className={styles.kpiTile}>
+          <PreflightGlyph name="compliance" tile size={17} />
+          <div>
+            <strong>34 条红队规则</strong>
+            <span>统计前提与防伪核查</span>
+          </div>
+        </div>
+        <div className={styles.kpiTile}>
+          <PreflightGlyph name="blind-mask" tile size={17} />
+          <div>
+            <strong>
+              {complianceLedger
+                ? `${complianceLedger.blindScanSummary.passedDimensionCount}/${complianceLedger.blindScanSummary.totalDimensions} 维通过`
+                : '12 维双盲深扫'}
+            </strong>
+            <span>元信息与卷首语脱敏</span>
+          </div>
+        </div>
+        <div className={styles.kpiTile}>
+          <PreflightGlyph name="page-limit" tile size={17} />
+          <div>
+            <strong>
+              {pageBudgetPlan && pageBudgetPlan.mainEstimatedPages > 0
+                ? `${pageBudgetPlan.mainEstimatedPages}/${pageBudgetPlan.mainPageLimit} 页`
+                : `≤ ${EDITION17_MAIN_PAGE_LIMIT} 页红线`}
+            </strong>
+            <span>正本与附录双卷成册</span>
+          </div>
+        </div>
+        <div className={styles.kpiTile}>
+          <PreflightGlyph name="provenance" tile size={17} />
+          <div>
+            <strong>
+              {citationLedger?.bibliographyEvaluated
+                ? `${citationLedger.citedCount}/${citationLedger.referenceCount} 篇对齐`
+                : 'GB/T 7714 零孤儿'}
+            </strong>
+            <span>顺序编码引文闭环</span>
+          </div>
+        </div>
       </div>
       <div className={styles.coverageItem}>
         <span className={styles.checked}>确定性引擎</span>
@@ -1236,7 +1384,7 @@ export default function SubmissionPreflight({
       <aside className={styles.inputs}>
         <section className={styles.card}><div className={styles.cardHeading}><h2>待提交文件</h2><span>{rows.length} / 5</span></div>
           <div className={styles.drop + (dragOver ? ' ' + styles.dropActive : '')} onDragOver={event => { event.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={drop}>
-            <div className={styles.fileIcon} aria-hidden="true">↥</div><strong>拖入正本卷、独立附录卷或路演稿</strong><span>支持报告文稿、演示文稿与版式文档 · 单份上限 20 MB</span>
+            <div className={styles.fileIcon} aria-hidden="true"><PreflightGlyph name="export-hd" size={22} /></div><strong>拖入正本卷、独立附录卷或路演稿</strong><span>支持报告文稿、演示文稿与版式文档 · 单份上限 20 MB</span>
             <button type="button" className={styles.primary} disabled={auth.loading} onClick={() => fileInput.current?.click()}>选择文件</button>
             <input ref={fileInput} type="file" multiple accept=".docx,.pptx,.pdf" disabled={auth.loading} aria-label="选择待检查文件" className={styles.hiddenInput} onChange={event => { if (event.target.files) addFiles(event.target.files); event.target.value = ''; }}/>
             {auth.loading && <span role="status">正在核对登录状态…</span>}
@@ -1280,7 +1428,7 @@ export default function SubmissionPreflight({
         <details className={styles.localNote}><summary>本地与完整检查</summary><p>本地检查在当前浏览器完成。完整检查由你确认后临时上传，回执包含文件清理记录。</p></details>
       </aside>
       <main id="preflight-main" className={styles.results} tabIndex={-1}>
-        {!row ? <section className={styles.empty}><div className={styles.emptyOrbit} aria-hidden="true"><span>文</span><span>页</span><span>注</span><i>检</i></div><h2>提交之前，检查一遍。</h2><p>支持同时拖入参赛调查报告正本卷（不超过 65 页）、独立附录卷与 10 页路演答辩稿开展盲审体检。</p><div className={styles.emptyChecks}><span>作者与修改者</span><span>批注与修订</span><span>隐藏页与备注</span><span>正本 65 页与附录分卷</span></div></section> :
+        {!row ? <section className={styles.empty}><div className={styles.emptyOrbit} aria-hidden="true"><span><PreflightGlyph name="editorial" size={16} /></span><span><PreflightGlyph name="page-limit" size={16} /></span><span><PreflightGlyph name="fingerprint" size={16} /></span><i><PreflightGlyph name="blind-mask" size={22} /></i></div><h2>提交之前，检查一遍。</h2><p>支持同时拖入参赛调查报告正本卷（不超过 65 页）、独立附录卷与 10 页路演答辩稿开展盲审体检。</p><div className={styles.emptyChecks}><span>作者与修改者</span><span>批注与修订</span><span>隐藏页与备注</span><span>正本 65 页与附录分卷</span></div></section> :
           <><section className={styles.resultHeader}><div><p className={styles.eyebrow}>{preflightFormat(row.file.name).toUpperCase()} · {(row.file.size / 1024).toFixed(1)} KB</p><h2>{row.file.name}</h2></div><div className={styles.actions}>
             {busy ? <button className={styles.secondary} type="button" onClick={() => cancel(row.id)}>取消检查</button> : <button className={styles.primary} type="button" disabled={termsTooLong} onClick={() => void run(row, 'local')}>本地检查</button>}
             <button className={styles.secondary} type="button" disabled={busy || termsTooLong} onClick={event => { dialogReturn.current = event.currentTarget; setConfirmation(row.id); }}>完整文件检查</button>

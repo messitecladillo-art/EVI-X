@@ -299,7 +299,7 @@ function ServiceIcon({ kind }: { kind: 'key' | 'route' | 'refresh' | 'lock' | 'p
   </svg>;
 }
 
-export default function HostedServices() { return <LoginRequired><ServicePanel/></LoginRequired>; }
+export default function HostedServices() { return <LoginRequired variant="services"><ServicePanel/></LoginRequired>; }
 
 function ServiceSummary({ service }: { service: Service }) {
   const summary = useContentReveal<HTMLDivElement>({ token: `${service.id}:${service.revision}` });

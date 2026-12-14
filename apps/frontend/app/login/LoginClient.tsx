@@ -8,6 +8,7 @@ import { errorMessage, hostedRequest } from '@/components/hosted/api-client';
 import { isEduCnEmail, parseAdmissionPolicy, type AdmissionPolicyView } from '@/components/hosted/HostedLogin';
 import { useHostedSession } from '@/components/hosted/HostedSession';
 import { HostedReceipt } from '@/components/hosted/HostedFrame';
+import { AtelierGlyph } from '@/components/icons/AtelierGlyph';
 import { useContentReveal, useKeyedListMotion } from '@/components/motion/useWorkspaceMotion';
 
 const RESEND_SECONDS = 60;
@@ -192,6 +193,13 @@ export default function LoginClient() {
         )}
       </div>
       <div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+          <AtelierGlyph name="prism" variant="tile" size={18} />
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--wb-text)' }}>邮箱验证码登录 / 自助注册</div>
+            <div style={{ fontSize: 12, color: 'var(--wb-muted)' }}>免记忆密码 · 高校邮箱直通 · 赛队项目云端同步</div>
+          </div>
+        </div>
         {policy.allowEduCnSelfSignup && (
           <p className="hosted-notice" role="status" data-testid="edu-cn-admission-banner">
             高校师生自助准入已开启：持有 .edu.cn 教育网邮箱可免邀请码直接获取验证码注册
@@ -206,6 +214,7 @@ export default function LoginClient() {
               value={email}
               maxLength={254}
               autoComplete="email"
+              placeholder="name@university.edu.cn"
               required
               disabled={busy}
               onChange={e => {
@@ -249,7 +258,8 @@ export default function LoginClient() {
           </div>
           <button
             type="submit"
-            className="hosted-secondary"
+            className="hosted-primary"
+            style={{ width: '100%' }}
             data-pending={busy || undefined}
             disabled={busy || !email.trim() || resendLocked || !pledged}
           >

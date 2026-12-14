@@ -515,7 +515,7 @@ export function EvixIcon({
   title?: string;
   style?: CSSProperties;
 }) {
-  const strokeWidth = size <= 16 ? 1.85 : 1.75;
+  const strokeWidth = size <= 16 ? 1.62 : 1.52;
   const palette = resolvePalette(variant, tone);
   const cleanTitle = sanitizeIconTitle(title);
   const svg = (
@@ -528,6 +528,7 @@ export function EvixIcon({
       strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
+      shapeRendering="geometricPrecision"
       focusable="false"
       data-evix-icon={name}
       data-variant={variant}
@@ -544,7 +545,7 @@ export function EvixIcon({
 
   if (variant !== 'tile') return svg;
 
-  const tileBox = Math.max(24, Math.round(size * 1.55));
+  const tileBox = Math.max(26, Math.round(size * 1.65));
   return (
     <span
       className={className}
@@ -555,9 +556,11 @@ export function EvixIcon({
         placeItems: 'center',
         width: tileBox,
         height: tileBox,
-        borderRadius: 8,
-        background: 'var(--evix-icon-tile-bg, #E6F4F1)',
-        color: 'var(--evix-icon-tile-fg, #0F766E)',
+        borderRadius: Math.round(tileBox * 0.3),
+        background: 'var(--evix-icon-tile-bg, linear-gradient(145deg, rgba(13, 110, 104, 0.12) 0%, rgba(184, 134, 45, 0.08) 100%))',
+        border: '1px solid var(--evix-icon-tile-border, rgba(13, 110, 104, 0.22))',
+        boxShadow: 'var(--evix-icon-tile-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 2px 6px rgba(15, 23, 42, 0.06))',
+        color: 'var(--evix-icon-tile-fg, #0D6E68)',
         flex: 'none',
         ...style,
       }}

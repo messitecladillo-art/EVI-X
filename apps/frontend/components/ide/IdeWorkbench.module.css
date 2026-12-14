@@ -121,6 +121,13 @@
   --evix-icon-gold: #E8B861;
   --evix-icon-teal-fill: rgba(45, 212, 191, 0.2);
   --evix-icon-gold-soft: rgba(232, 184, 97, 0.24);
+  --evix-icon-tile-bg: linear-gradient(145deg, rgba(45, 212, 191, 0.16) 0%, rgba(232, 184, 97, 0.1) 100%);
+  --evix-icon-tile-border: rgba(94, 234, 212, 0.28);
+  --evix-icon-tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 4px 12px rgba(0, 0, 0, 0.34);
+  --evix-icon-tile-fg: #5EEAD4;
+  --evix-icon-error: #F87171;
+  --evix-icon-warn: #FBBF24;
+  --evix-icon-pass: #34D399;
 }
 
 /* Refined custom subtle scrollbars */
@@ -233,7 +240,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: color 180ms var(--ide-ease), background 180ms var(--ide-ease);
+  transition: color var(--motion-fast) var(--ide-ease), background var(--motion-fast) var(--ide-ease);
 }
 
 .activityBtn:hover {
@@ -297,7 +304,7 @@
   cursor: col-resize;
   z-index: 12;
   background: transparent;
-  transition: background 120ms ease;
+  transition: background var(--motion-fast) var(--ease-arrive);
 }
 
 .resizeHandle:hover,
@@ -388,7 +395,7 @@
   gap: 4px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 180ms var(--ide-ease), color 180ms var(--ide-ease), border-color 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease), border-color var(--motion-fast) var(--ide-ease);
 }
 
 .iconBtn:hover:not(:disabled) {
@@ -429,7 +436,7 @@
   letter-spacing: 0.01em;
   cursor: pointer;
   text-align: left;
-  transition: background 180ms var(--ide-ease), color 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease);
 }
 
 .folderRow:hover {
@@ -450,7 +457,7 @@
   width: 12px;
   height: 12px;
   flex-shrink: 0;
-  transition: transform 180ms var(--ide-ease);
+  transition: transform var(--motion-fast) var(--ide-ease);
 }
 
 .chevronOpen {
@@ -468,7 +475,7 @@
   cursor: pointer;
   color: var(--ide-text);
   user-select: none;
-  transition: background 180ms var(--ide-ease), color 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease);
 }
 
 .fileRow:hover {
@@ -509,12 +516,17 @@
 }
 
 .fileKindGlyph {
-  width: 14px;
-  height: 14px;
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: transform var(--motion-fast, 150ms) var(--ease-apple-spring, ease);
+}
+
+.fileRow:hover .fileKindGlyph {
+  transform: scale(1.06);
 }
 
 .fileName {
@@ -613,7 +625,7 @@
   text-align: left;
   cursor: pointer;
   border-radius: 5px;
-  transition: background 180ms var(--ide-ease), color 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease);
 }
 
 .chapterBtn:hover {
@@ -770,10 +782,10 @@
   justify-content: space-between;
   gap: 8px;
   transition:
-    border-color 180ms var(--ide-ease),
-    background 180ms var(--ide-ease),
-    transform 180ms var(--ide-ease),
-    box-shadow 180ms var(--ide-ease);
+    border-color var(--motion-fast) var(--ide-ease),
+    background var(--motion-fast) var(--ide-ease),
+    transform var(--motion-fast) var(--ide-ease),
+    box-shadow var(--motion-fast) var(--ide-ease);
 }
 
 .starterBtn:hover {
@@ -830,7 +842,7 @@
   font-size: 14px;
   line-height: 1;
   flex-shrink: 0;
-  transition: transform 180ms var(--ide-ease), color 180ms var(--ide-ease);
+  transition: transform var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease);
 }
 
 .starterBtn:hover .starterChevron {
@@ -1039,7 +1051,7 @@
   font-size: 12px;
   text-align: left;
   cursor: pointer;
-  transition: background 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease);
 }
 
 .changeSetFileBtn:last-child {
@@ -1111,7 +1123,7 @@
   font-weight: 500;
   cursor: pointer;
   text-align: center;
-  transition: background 180ms var(--ide-ease), color 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease);
 }
 
 .changeSetExpandBtn:hover {
@@ -1139,7 +1151,7 @@
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 180ms var(--ide-ease), border-color 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), border-color var(--motion-fast) var(--ide-ease);
 }
 
 .btnSecondary:hover:not(:disabled) {
@@ -1158,7 +1170,7 @@
   font-weight: 600;
   cursor: pointer;
   box-shadow: 0 2px 8px -3px rgba(13, 110, 104, 0.45);
-  transition: background 180ms var(--ide-ease), transform 180ms var(--ide-ease), box-shadow 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), transform var(--motion-fast) var(--ide-ease), box-shadow var(--motion-fast) var(--ide-ease);
 }
 
 .btnPrimary:hover:not(:disabled) {
@@ -1191,7 +1203,7 @@
   box-shadow: var(--ide-card-shadow);
   display: flex;
   flex-direction: column;
-  transition: border-color 200ms var(--ide-ease), box-shadow 200ms var(--ide-ease), background 200ms var(--ide-ease);
+  transition: border-color var(--motion-base) var(--ide-ease), box-shadow var(--motion-base) var(--ide-ease), background var(--motion-base) var(--ide-ease);
 }
 
 .composerBox:focus-within {
@@ -1271,7 +1283,7 @@
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 180ms var(--ide-ease), color 180ms var(--ide-ease), box-shadow 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease), box-shadow var(--motion-fast) var(--ide-ease);
 }
 
 .modeToggleBtn:hover {
@@ -1418,7 +1430,7 @@
   flex-shrink: 0;
   max-width: 210px;
   user-select: none;
-  transition: background 180ms var(--ide-ease), color 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease);
 }
 
 .tabItem:hover {
@@ -1545,7 +1557,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  transition: background 180ms var(--ide-ease), color 180ms var(--ide-ease), box-shadow 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease), box-shadow var(--motion-fast) var(--ide-ease);
 }
 
 .segmentedBtn:hover {
@@ -1573,7 +1585,7 @@
   gap: 5px;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 180ms var(--ide-ease), background 180ms var(--ide-ease), color 180ms var(--ide-ease);
+  transition: border-color var(--motion-fast) var(--ide-ease), background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease);
 }
 
 .toolbarActionBtn:hover {
@@ -1595,7 +1607,7 @@
   gap: 5px;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 180ms var(--ide-ease), transform 180ms var(--ide-ease), box-shadow 180ms var(--ide-ease);
+  transition: border-color var(--motion-fast) var(--ide-ease), transform var(--motion-fast) var(--ide-ease), box-shadow var(--motion-fast) var(--ide-ease);
 }
 
 .toolbarGoldBtn:hover {
@@ -1757,9 +1769,9 @@
   text-align: left;
   color: var(--ide-text);
   transition:
-    transform 200ms var(--ide-ease),
-    border-color 200ms var(--ide-ease),
-    box-shadow 200ms var(--ide-ease);
+    transform var(--motion-base) var(--ide-ease),
+    border-color var(--motion-base) var(--ide-ease),
+    box-shadow var(--motion-base) var(--ide-ease);
 }
 
 .welcomeCard:hover {
@@ -1844,7 +1856,7 @@
   font-size: 14px;
   align-self: center;
   flex-shrink: 0;
-  transition: transform 200ms var(--ide-ease), color 200ms var(--ide-ease);
+  transition: transform var(--motion-base) var(--ide-ease), color var(--motion-base) var(--ide-ease);
 }
 
 .welcomeCard:hover .welcomeCardArrow {
@@ -1866,7 +1878,7 @@
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: border-color 180ms var(--ide-ease), background 180ms var(--ide-ease), color 180ms var(--ide-ease);
+  transition: border-color var(--motion-fast) var(--ide-ease), background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease);
 }
 
 .welcomeDropZone:hover {
@@ -1921,7 +1933,7 @@
   padding: 3px 7px;
   border-radius: 6px;
   font: inherit;
-  transition: color 180ms var(--ide-ease), background 180ms var(--ide-ease), border-color 180ms var(--ide-ease);
+  transition: color var(--motion-fast) var(--ide-ease), background var(--motion-fast) var(--ide-ease), border-color var(--motion-fast) var(--ide-ease);
 }
 
 .shortcutRowBtn:hover {
@@ -2129,7 +2141,7 @@
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background var(--motion-fast) var(--ease-arrive), border-color var(--motion-fast) var(--ease-arrive);
 }
 
 .problemBatchFixBtn:hover:not(:disabled),
@@ -2209,7 +2221,7 @@
   gap: 5px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 180ms var(--ide-ease), border-color 180ms var(--ide-ease), color 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), border-color var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease);
 }
 
 .statusItemBtn:hover {
@@ -2310,7 +2322,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  transition: background 180ms var(--ide-ease), color 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease);
 }
 
 .exportMenuItem:hover:not(:disabled) {
@@ -2679,7 +2691,7 @@
   justify-content: space-between;
   gap: 8px;
   text-align: left;
-  transition: background 180ms var(--ide-ease), border-color 180ms var(--ide-ease), transform 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), border-color var(--motion-fast) var(--ide-ease), transform var(--motion-fast) var(--ide-ease);
 }
 
 .libraryHeroBtn:hover {
@@ -2806,7 +2818,7 @@
   justify-content: space-between;
   gap: 7px;
   cursor: grab;
-  transition: border-color 180ms var(--ide-ease), transform 180ms var(--ide-ease), box-shadow 180ms var(--ide-ease);
+  transition: border-color var(--motion-fast) var(--ide-ease), transform var(--motion-fast) var(--ide-ease), box-shadow var(--motion-fast) var(--ide-ease);
 }
 
 .archetypeCard:hover {
@@ -2826,12 +2838,15 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 6px;
-  border-radius: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ide-accent) 22%, transparent);
   background: var(--ide-accent-soft);
   color: var(--ide-accent);
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .archetypeDomains {
@@ -2866,7 +2881,7 @@
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background var(--motion-fast) var(--ease-arrive), border-color var(--motion-fast) var(--ease-arrive);
 }
 
 .archetypeApplyBtn:hover {
@@ -2948,7 +2963,7 @@
   font-size: 13px;
   font-weight: 600;
   outline: none;
-  transition: border-color 180ms var(--ide-ease), box-shadow 180ms var(--ide-ease);
+  transition: border-color var(--motion-fast) var(--ide-ease), box-shadow var(--motion-fast) var(--ide-ease);
 }
 
 .briefTitleInput:focus {
@@ -2971,7 +2986,7 @@
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 180ms var(--ide-ease), background 180ms var(--ide-ease), color 180ms var(--ide-ease), transform 180ms var(--ide-ease);
+  transition: border-color var(--motion-fast) var(--ide-ease), background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease), transform var(--motion-fast) var(--ide-ease);
 }
 
 .briefPillBtn:hover:not(:disabled) {
@@ -3015,7 +3030,7 @@
   font-weight: 500;
   text-align: center;
   cursor: pointer;
-  transition: border-color 180ms var(--ide-ease), background 180ms var(--ide-ease), color 180ms var(--ide-ease);
+  transition: border-color var(--motion-fast) var(--ide-ease), background var(--motion-fast) var(--ide-ease), color var(--motion-fast) var(--ide-ease);
 }
 
 .briefModeBtn:hover:not(:disabled) {
@@ -3049,7 +3064,7 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 180ms var(--ide-ease), border-color 180ms var(--ide-ease), transform 180ms var(--ide-ease);
+  transition: background var(--motion-fast) var(--ide-ease), border-color var(--motion-fast) var(--ide-ease), transform var(--motion-fast) var(--ide-ease);
 }
 
 .deepExpandCtaBtn:hover:not(:disabled) {
@@ -3185,4 +3200,37 @@
   .modeToggleBtnDeepActive {
     outline: 1px solid Highlight;
   }
+}
+
+/* Scope embedded RuleWorkbenchPanel editorial headers cleanly inside IDE panes */
+.ideRoot :global(.rules-section) {
+  width: 100%;
+  padding: 20px 24px 36px;
+}
+
+.ideRoot :global(.section-heading) {
+  display: block;
+  margin: 0 0 22px;
+}
+
+.ideRoot :global(.section-heading) :global(.eyebrow) {
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+}
+
+.ideRoot :global(.section-heading) h2 {
+  max-width: none;
+  margin: 0 0 8px;
+  font-family: var(--ide-font-serif);
+  font-size: 24px;
+  line-height: 1.38;
+  letter-spacing: -0.02em;
+}
+
+.ideRoot :global(.section-heading) > p {
+  max-width: 72ch;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.75;
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Icon } from '@/components/agent/icons';
 import {
   filterCommandPaletteItems,
   type CommandPaletteItem,
@@ -73,19 +74,23 @@ export default function IdeCommandPalette({
         aria-modal="true"
         aria-label="快速打开文件与命令面板"
       >
-        <input
-          ref={inputRef}
-          className={styles.paletteInput}
-          aria-label="搜索项目文件、章节或以大于号开头搜索命令"
-          autoFocus
-          value={query}
-          placeholder="输入文件名或章节跳转，输入 > 执行工作台命令…"
-          onChange={e => {
-            setQuery(e.target.value);
-            setActiveIndex(0);
-          }}
-          onKeyDown={handleKeyDown}
-        />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingLeft: 14, borderBottom: '1px solid var(--ide-border)' }}>
+          <Icon name={query.startsWith('>') ? 'spark-gold' : 'search'} size={16} variant="duotone" />
+          <input
+            ref={inputRef}
+            className={styles.paletteInput}
+            style={{ borderBottom: 0, paddingLeft: 0 }}
+            aria-label="搜索项目文件、章节或以大于号开头搜索命令"
+            autoFocus
+            value={query}
+            placeholder="输入文件名或章节跳转，输入 > 执行工作台命令…"
+            onChange={e => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+            }}
+            onKeyDown={handleKeyDown}
+          />
+        </div>
 
         <div className={styles.paletteList} role="listbox" aria-label="匹配结果">
           {filtered.length === 0 ? (
@@ -105,11 +110,38 @@ export default function IdeCommandPalette({
                   onClose();
                 }}
               >
-                <span className={styles.paletteLabelWrap}>
-                  <span className={styles.paletteLabel}>
-                    {item.mode === 'command' ? `> ${item.label}` : item.label}
+                <span className={styles.paletteLabelWrap} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <Icon
+                    name={
+                      item.mode === 'command'
+                        ? /范文|案例/.test(item.label)
+                          ? 'page-grid'
+                          : /文献|引文/.test(item.label)
+                            ? 'literature'
+                            : /锁定|保护/.test(item.label)
+                              ? 'blind-mask'
+                              : /图表|三线表|县域/.test(item.label)
+                                ? 'chart-studio'
+                                : /规则|评分|红线/.test(item.label)
+                                  ? 'compliance'
+                                  : /画布|逻辑/.test(item.label)
+                                    ? 'cooccurrence'
+                                    : /导出|Word|PDF|LaTeX/i.test(item.label)
+                                      ? 'export-hd'
+                                      : 'spark-gold'
+                        : item.anchor
+                          ? 'editorial'
+                          : 'folder'
+                    }
+                    size={15}
+                    variant="duotone"
+                  />
+                  <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                    <span className={styles.paletteLabel}>
+                      {item.mode === 'command' ? `> ${item.label}` : item.label}
+                    </span>
+                    <span className={styles.paletteDetail}>{item.detail}</span>
                   </span>
-                  <span className={styles.paletteDetail}>{item.detail}</span>
                 </span>
                 {item.shortcut && <kbd className={styles.kbd}>{item.shortcut}</kbd>}
               </button>

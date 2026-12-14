@@ -117,9 +117,8 @@ const CHROME_PATHS: Record<string, (p: ChromePalette) => ReactNode> = {
   ),
   plus: p => (
     <>
-      {p.duotone && <circle cx="12" cy="12" r="7.5" fill={p.tealFill} stroke={p.teal} />}
-      <path d="M12 6.8v10.4M6.8 12h10.4" stroke={p.ink} />
-      {p.duotone && <circle cx="12" cy="12" r="1.1" fill={p.gold} stroke="none" />}
+      {p.duotone && <circle cx="12" cy="12" r="8" fill={p.tealFill} stroke={p.teal} strokeOpacity="0.45" />}
+      <path d="M12 7.5v9M7.5 12h9" stroke={p.ink} />
     </>
   ),
   info: p => (
@@ -147,24 +146,19 @@ const CHROME_PATHS: Record<string, (p: ChromePalette) => ReactNode> = {
   ),
   down: p => (
     <>
-      {p.duotone && <path d="M7.2 9.4h9.6L12 15 7.2 9.4Z" fill={p.tealFill} stroke="none" />}
-      <path d="m6.8 9.4 5.2 5.4 5.2-5.4" stroke={p.ink} />
-      {p.duotone && <circle cx="12" cy="9.2" r="0.95" fill={p.gold} stroke="none" />}
+      <path d="m7.2 9.6 4.8 4.8 4.8-4.8" stroke={p.ink} />
     </>
   ),
   close: p => (
     <>
-      {p.duotone && <circle cx="12" cy="12" r="7.5" fill={p.tealFill} stroke="none" />}
-      <path d="m7 7 10 10M17 7 7 17" stroke={p.ink} />
-      {p.duotone && <circle cx="12" cy="12" r="1.05" fill={p.gold} stroke="none" />}
+      <path d="m7.4 7.4 9.2 9.2M16.6 7.4l-9.2 9.2" stroke={p.ink} />
     </>
   ),
   external: p => (
     <>
-      <rect x="4" y="8" width="12" height="12" rx="2" fill={p.tealFill} stroke="none" />
-      <path d="M14 4h6v6M20 4l-9 9" stroke={p.teal} />
+      <rect x="4" y="8" width="12" height="12" rx="2.2" fill={p.tealFill} stroke="none" />
+      <path d="M14.2 4.2h5.6v5.6M19.8 4.2l-8.6 8.6" stroke={p.teal} />
       <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" stroke={p.ink} />
-      {p.duotone && <circle cx="19.6" cy="4.4" r="1.05" fill={p.gold} stroke="none" />}
     </>
   ),
   sun: p => (
@@ -198,41 +192,34 @@ const CHROME_PATHS: Record<string, (p: ChromePalette) => ReactNode> = {
   ),
   download: p => (
     <>
-      <path d="M7.5 11.2h9L12 16l-4.5-4.8Z" fill={p.tealFill} stroke="none" />
-      <path d="M12 4.2v11.2M7.2 10.8 12 15.6l4.8-4.8" stroke={p.ink} />
-      <path d="M5 19.6h14" stroke={p.teal} />
-      {p.duotone && <circle cx="12" cy="19.6" r="1.1" fill={p.gold} stroke="none" />}
+      <path d="M8 11.4h8L12 15.6l-4-4.2Z" fill={p.tealFill} stroke="none" />
+      <path d="M12 4.5v10.8M7.6 11.1 12 15.5l4.4-4.4" stroke={p.ink} />
+      <path d="M5.2 19.4h13.6" stroke={p.teal} />
     </>
   ),
   expand: p => (
     <>
-      <rect x="8.2" y="8.2" width="7.6" height="7.6" rx="1.2" fill={p.tealFill} stroke="none" />
-      <path d="M14 4.2h5.8V10M10 19.8H4.2V14" stroke={p.ink} />
-      <path d="m19.8 4.2-6 6M4.2 19.8l6-6" stroke={p.teal} />
-      {p.duotone && <circle cx="12" cy="12" r="1.05" fill={p.gold} stroke="none" />}
+      <path d="M14.2 4.4h5.4v5.4M9.8 19.6H4.4v-5.4" stroke={p.ink} />
+      <path d="m19.6 4.4-5.8 5.8M4.4 19.6l5.8-5.8" stroke={p.teal} />
     </>
   ),
   shrink: p => (
     <>
-      <rect x="8.2" y="8.2" width="7.6" height="7.6" rx="1.2" fill={p.tealFill} stroke="none" />
-      <path d="M4.2 14H10v5.8M19.8 10H14V4.2" stroke={p.ink} />
-      <path d="m19.8 4.2-5.8 5.8M4.2 19.8l5.8-5.8" stroke={p.teal} />
-      {p.duotone && <circle cx="12" cy="12" r="1.05" fill={p.gold} stroke="none" />}
+      <path d="M4.4 14.2h5.4v5.4M19.6 9.8h-5.4V4.4" stroke={p.ink} />
+      <path d="m19.6 4.4-5.6 5.6M4.4 19.6l5.6-5.6" stroke={p.teal} />
     </>
   ),
   code: p => (
     <>
-      {p.duotone && <rect x="8.8" y="6.2" width="6.4" height="11.6" rx="1.6" fill={p.tealFill} stroke="none" />}
-      <path d="m8.2 7.2-4.6 4.8 4.6 4.8M15.8 7.2l4.6 4.8-4.6 4.8" stroke={p.ink} />
-      <path d="m13.4 6.2-2.8 11.6" stroke={p.teal} />
-      {p.duotone && <circle cx="12" cy="12" r="1.05" fill={p.gold} stroke="none" />}
+      {p.duotone && <rect x="9" y="6.2" width="6" height="11.6" rx="1.6" fill={p.tealFill} stroke="none" />}
+      <path d="m8.2 7.4-4.4 4.6 4.4 4.6M15.8 7.4l4.4 4.6-4.4 4.6" stroke={p.ink} />
+      <path d="m13.3 6.4-2.6 11.2" stroke={p.teal} />
     </>
   ),
   check: p => (
     <>
-      {p.duotone && <circle cx="12" cy="12" r="8" fill={p.tealFill} stroke="none" />}
-      <path d="m5.2 12.4 4.4 4.4L18.8 7.6" stroke={p.ink} />
-      {p.duotone && <circle cx="18.8" cy="7.6" r="1.05" fill={p.gold} stroke="none" />}
+      {p.duotone && <circle cx="12" cy="12" r="8.2" fill={p.tealFill} stroke="none" />}
+      <path d="m6.2 12.4 3.8 3.8 7.8-8" stroke={p.teal} />
     </>
   ),
   home: p => (
@@ -251,16 +238,14 @@ const CHROME_PATHS: Record<string, (p: ChromePalette) => ReactNode> = {
   ),
   'arrow-right': p => (
     <>
-      <path d="M5 12h13.6" stroke={p.ink} />
-      <path d="m13.4 6.8 5.4 5.2-5.4 5.2" stroke={p.teal} />
-      {p.duotone && <circle cx="5.2" cy="12" r="1.05" fill={p.gold} stroke="none" />}
+      <path d="M5.4 12h13" stroke={p.ink} />
+      <path d="m13.6 7.2 4.8 4.8-4.8 4.8" stroke={p.teal} />
     </>
   ),
   'arrow-up-right': p => (
     <>
-      <path d="M6.8 17.2 17.2 6.8" stroke={p.ink} />
-      <path d="M9.4 6.8h7.8v7.8" stroke={p.teal} />
-      {p.duotone && <circle cx="6.8" cy="17.2" r="1.05" fill={p.gold} stroke="none" />}
+      <path d="M7 17 17 7" stroke={p.ink} />
+      <path d="M9.6 7H17v7.4" stroke={p.teal} />
     </>
   ),
   pin: p => (
@@ -330,6 +315,42 @@ const CHROME_PATHS: Record<string, (p: ChromePalette) => ReactNode> = {
       <circle cx="15.2" cy="9.4" r="1.05" fill={p.ink} stroke="none" />
     </>
   ),
+  'status-error': p => (
+    <>
+      <circle cx="12" cy="12" r="8.2" fill="color-mix(in srgb, var(--evix-icon-error, #be2d35) 14%, transparent)" stroke="var(--evix-icon-error, #be2d35)" />
+      <path d="m9.2 9.2 5.6 5.6m0-5.6-5.6 5.6" stroke="var(--evix-icon-error, #be2d35)" />
+    </>
+  ),
+  'status-warn': p => (
+    <>
+      <path d="M12 4.2 20 18.6a1.2 1.2 0 0 1-1.05 1.8H5.05A1.2 1.2 0 0 1 4 18.6L12 4.2Z" fill="color-mix(in srgb, var(--evix-icon-warn, #c27803) 14%, transparent)" stroke="var(--evix-icon-warn, #c27803)" />
+      <path d="M12 10v4" stroke="var(--evix-icon-warn, #c27803)" />
+      <circle cx="12" cy="16.8" r="0.95" fill="var(--evix-icon-warn, #c27803)" stroke="none" />
+    </>
+  ),
+  'status-pass': p => (
+    <>
+      <circle cx="12" cy="12" r="8.2" fill={p.tealFill} stroke={p.teal} />
+      <path d="m8.6 12.2 2.3 2.3 4.6-4.8" stroke={p.teal} />
+    </>
+  ),
+  'chevron-down': p => (
+    <>
+      <path d="m7.5 9.8 4.5 4.4 4.5-4.4" stroke={p.ink} />
+    </>
+  ),
+  'folder-sync': p => (
+    <>
+      <path d="M3.6 6.6a1.8 1.8 0 0 1 1.8-1.8h3.7l1.7 1.9h7.8a1.8 1.8 0 0 1 1.8 1.8v8.4a1.8 1.8 0 0 1-1.8 1.8H5.4a1.8 1.8 0 0 1-1.8-1.8V6.6Z" fill={p.tealFill} stroke={p.ink} />
+      <path d="M9.6 12.8a2.5 2.5 0 0 1 4.2-.8M14.4 13.8a2.5 2.5 0 0 1-4.2.8" stroke={p.teal} />
+    </>
+  ),
+  'spark-gold': p => (
+    <>
+      <path d="M12 3.8 14.3 9.7 20.2 12 14.3 14.3 12 20.2 9.7 14.3 3.8 12 9.7 9.7 12 3.8Z" fill={p.goldSoft} stroke={p.gold} />
+      <circle cx="12" cy="12" r="1.35" fill={p.gold} stroke="none" />
+    </>
+  ),
 };
 
 function sanitizeChromeTitle(raw?: string): string | undefined {
@@ -372,9 +393,10 @@ export function Icon({
       height={size}
       fill="none"
       stroke="currentColor"
-      strokeWidth={size <= 16 ? '1.85' : '1.75'}
+      strokeWidth={size <= 16 ? '1.6' : '1.5'}
       strokeLinecap="round"
       strokeLinejoin="round"
+      shapeRendering="geometricPrecision"
       className={className}
       focusable="false"
       role={cleanTitle ? 'img' : undefined}

@@ -7704,7 +7704,7 @@ export async function computeRichDemoReport(
       'sample.profile',
       deaiClean([
         `测量工具通过信效度检验后，样本结构特征成为界定研究外推边界的起点。围绕受访者${bp.groupConstruct}（Q1）、对“${stim}”的实际接触与使用状态（Q2）及周岁年龄区间（Q3），结合受访者人口与接触状态复合画像${profileInfoReg ? `（${blockToken(profileInfoReg, 'chart')}）` : ''}与分项统计三线表，系统核查有效总样本（$n=${validTotal}$）的基线构成。`,
-        `其中，实际体验者（$n=${experiencedN}$）与了解未用观望者（${nonUserN} 份）的占比格局直接决定了后续建模与渠道触达的样本基座，需注意各分类占比仅刻画本次有效调查样本构成，不直接外推为未加权总体市场份额。`,
+        `其中，实际体验者（$n=${experiencedN}$）与了解未用观望者（${nonUserN} 份）的占比格局构成了后续建模与渠道触达的样本基座，需注意各分类占比仅刻画本次有效调查样本构成，不直接外推为未加权总体市场份额。`,
       ]),
     ],
     [

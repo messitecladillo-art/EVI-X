@@ -35,7 +35,7 @@
 .exampleStamp { border-left: 1px solid #4d6267; padding-left: 21px; flex: 0 0 auto; color: #a4bdbb; text-align: right; font-size: 11px; line-height: 1.8; }
 .exampleStamp strong { font: 9px/1.8 Consolas, monospace; letter-spacing: 1px; color: #c2b27f; }
 .workspace { display: grid; grid-template-columns: 169px minmax(0,1fr); min-height: 650px; }
-.sidebar { display: flex; flex-direction: column; padding: 27px 12px 28px; background: #0b2235; color: #a3b8c0; }
+.sidebar { display: flex; flex-direction: column; padding: 27px 12px 28px; background: #0b2235; color: #a3b8c0; --evix-icon-teal: #5eead4; --evix-icon-teal-fill: rgba(94, 234, 212, 0.22); --evix-icon-gold: #f4b942; --evix-icon-gold-soft: rgba(244, 185, 66, 0.22); }
 .directoryLabel { margin: 0 14px 18px; font-size: 10px; letter-spacing: 2px; color: #7e9da9; }
 .navigation { display: grid; gap: 6px; }
 .navigation button { display: flex; align-items: center; gap: 10px; min-height: 47px; padding: 10px 13px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #a7bfc7; text-align: left; font-size: 12px; }

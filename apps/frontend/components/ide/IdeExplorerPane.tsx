@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { Icon, type EvixIconId } from '@/components/agent/icons';
 import { serializeEvixDragAsset } from '@/lib/agent/chat-attachments';
 import {
   buildPinnedEntryDragPayload,
@@ -33,48 +34,85 @@ type Props = {
 
 const PINNED_EXPLORER_ITEMS = IDE_PINNED_LIBRARY_ENTRIES.filter(item => item.explorerVisible);
 
+const PINNED_ICON_BY_PATH: Array<{ match: RegExp; icon: EvixIconId; tone: string }> = [
+  { match: /cases|范文/iu, icon: 'page-grid', tone: 'var(--evix-icon-teal, #0D6E68)' },
+  { match: /charts|图鉴|图表/iu, icon: 'chart-studio', tone: '#4F46E5' },
+  { match: /rules|评分|红线/iu, icon: 'compliance', tone: 'var(--evix-icon-gold, #B8862D)' },
+  { match: /canvas|逻辑|画布/iu, icon: 'cooccurrence', tone: '#7C3AED' },
+  { match: /shelf|素材|产出/iu, icon: 'overview', tone: '#D97706' },
+];
+
+function PinnedEntryGlyph({ entry }: { entry: IdePinnedShelfEntry }) {
+  const key = `${entry.path} ${entry.shortLabel}`;
+  const matched = PINNED_ICON_BY_PATH.find(item => item.match.test(key)) ?? PINNED_ICON_BY_PATH[0];
+  return (
+    <span
+      className={styles.fileKindGlyph}
+      style={{
+        color: matched.tone,
+        background: `color-mix(in srgb, ${matched.tone} 11%, transparent)`,
+        border: `1px solid color-mix(in srgb, ${matched.tone} 20%, transparent)`,
+        borderRadius: 6,
+      }}
+      aria-hidden="true"
+    >
+      <Icon name={matched.icon} size={13} variant="duotone" />
+    </span>
+  );
+}
+
 function FileTypeGlyph({ kind }: { kind: VirtualFileKind }) {
   const color = (() => {
     switch (kind) {
       case 'references':
-        return '#7C3AED';
+        return '#8B5CF6';
       case 'questionnaire':
       case 'sampling':
-        return '#2563EB';
+        return '#3B82F6';
       case 'dataset':
-        return '#059669';
+        return '#10B981';
       case 'models':
       case 'findings':
-        return '#D97706';
+        return '#F59E0B';
       case 'report':
       case 'appendices':
-        return '#0D6E68';
+        return 'var(--evix-icon-teal, #0D6E68)';
       case 'latex':
-        return '#DC2626';
+        return '#EF4444';
       case 'page-art':
-        return '#E11D48';
+        return '#EC4899';
       case 'slides':
       case 'defense':
-        return '#B8862D';
+        return 'var(--evix-icon-gold, #B8862D)';
       case 'library':
       case 'artifact-shelf':
-        return '#0D6E68';
+        return 'var(--evix-icon-teal, #0D6E68)';
       default:
-        return '#475569';
+        return '#64748B';
     }
   })();
 
   return (
-    <span className={styles.fileKindGlyph} style={{ color }} aria-hidden="true">
+    <span
+      className={styles.fileKindGlyph}
+      style={{
+        color,
+        background: `color-mix(in srgb, ${color} 11%, transparent)`,
+        border: `1px solid color-mix(in srgb, ${color} 20%, transparent)`,
+        borderRadius: 6,
+      }}
+      aria-hidden="true"
+    >
       <svg
         viewBox="0 0 16 16"
-        width={13}
-        height={13}
+        width={12}
+        height={12}
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.5"
+        strokeWidth="1.45"
         strokeLinecap="round"
         strokeLinejoin="round"
+        shapeRendering="geometricPrecision"
         focusable="false"
       >
         {kind === 'references' && (
@@ -342,7 +380,7 @@ export default function IdeExplorerPane({
                         className={styles.fileRowBtn}
                         onClick={() => onOpenPinnedEntry(entry, { pin: true })}
                       >
-                        <FileTypeGlyph kind={entry.kind} />
+                        <PinnedEntryGlyph entry={entry} />
                         <span className={styles.fileName}>{entry.shortLabel}</span>
                       </button>
 

@@ -32,14 +32,38 @@
   --ease-move: var(--ease-fluid);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
-  /* Editorial Duotone Icon System tokens */
+  /* Editorial Duotone Precision Icon System tokens (Archival Atelier Light) */
   --evix-icon-ink: currentColor;
-  --evix-icon-teal: #0f766e;
-  --evix-icon-teal-fill: rgba(15, 118, 110, 0.22);
-  --evix-icon-gold: #c4933f;
-  --evix-icon-gold-soft: rgba(196, 147, 63, 0.24);
-  --evix-icon-tile-bg: #e6f4f1;
-  --evix-icon-tile-fg: #0f766e;
+  --evix-icon-teal: #0d6e68;
+  --evix-icon-teal-fill: rgba(13, 110, 104, 0.14);
+  --evix-icon-gold: #b8862d;
+  --evix-icon-gold-soft: rgba(184, 134, 45, 0.18);
+  --evix-icon-tile-bg: linear-gradient(145deg, rgba(13, 110, 104, 0.12) 0%, rgba(184, 134, 45, 0.08) 100%);
+  --evix-icon-tile-border: rgba(13, 110, 104, 0.22);
+  --evix-icon-tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --evix-icon-tile-fg: #0d6e68;
+  --evix-icon-error: #be2d35;
+  --evix-icon-warn: #c27803;
+  --evix-icon-pass: #0d6e68;
+}
+
+[data-theme="dark"],
+.dark {
+  --evix-icon-ink: currentColor;
+  --evix-icon-teal: #34d399;
+  --evix-icon-teal-fill: rgba(45, 212, 191, 0.2);
+  --evix-icon-gold: #e4b85f;
+  --evix-icon-gold-soft: rgba(228, 184, 95, 0.22);
+  --evix-icon-tile-bg: linear-gradient(145deg, rgba(45, 212, 191, 0.16) 0%, rgba(228, 184, 95, 0.1) 100%);
+  --evix-icon-tile-border: rgba(94, 234, 212, 0.28);
+  --evix-icon-tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 4px 12px rgba(0, 0, 0, 0.32);
+  --evix-icon-tile-fg: #5eead4;
+  --evix-icon-error: #f87171;
+  --evix-icon-warn: #fbbf24;
+  --evix-icon-pass: #34d399;
+}
+
+:root {
 
   /* Brand motion system aliases -> canonical tokens */
   --evix-dur-micro: var(--motion-instant);

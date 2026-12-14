@@ -76,15 +76,18 @@
 .command footer { padding: 12px 20px; border-top: 1px solid var(--km-line); font-size: 11px; color: var(--km-muted); }
 .index { --km-bg: var(--wb-surface, #fffdf8); --km-paper: var(--wb-well, #f4f2ea); --km-text: var(--wb-text, #0a1f33); --km-muted: var(--wb-muted, #55687a); --km-line: var(--wb-line, #d7dfd9); --km-accent: var(--wb-accent, #00796f); --km-selected: var(--wb-accent-soft, #e8f3ef); color: var(--km-text); padding: 4px 0 24px; font-family:var(--wb-sans,system-ui,sans-serif); font-size:14px; line-height:1.65; }
 .indexHeader { display:grid;grid-template-columns:1fr minmax(320px, .95fr);column-gap:32px;align-items:center;padding-bottom:20px; }
-.indexHeader h2 { font:650 24px/1.45 var(--wb-sans,system-ui,sans-serif); letter-spacing:-.025em; margin:4px 0 0; }
-.indexHeader .indexCaption { margin:0;color:var(--km-muted);font-size:12px; }
-.indexHeader .searchBox { margin:0; background:var(--km-bg);padding:6px 12px; }
+.indexHeader h2 { font:700 24px/1.4 var(--wb-serif,Georgia,serif); letter-spacing:.01em; margin:2px 0 0; }
+.indexHeader .indexCaption { margin:0;color:var(--km-accent);font-size:11.5px;font-weight:600;letter-spacing:.06em; }
+.glyphTile { display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;flex-shrink:0;border-radius:10px;color:var(--km-accent);background:var(--evix-icon-tile-bg,linear-gradient(145deg,color-mix(in srgb,var(--km-accent) 13%,var(--km-bg)),color-mix(in srgb,#c4933f 9%,var(--km-bg))));border:1px solid var(--evix-icon-tile-border,color-mix(in srgb,var(--km-accent) 24%,var(--km-line)));box-shadow:var(--evix-icon-tile-shadow,inset 0 1px 0 rgba(255,255,255,.72),0 6px 14px -10px rgba(7,26,43,.28)); }
+.srGlyph { position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0; }
+.indexHeader .searchBox { margin:0; background:var(--km-bg);padding:6px 14px;border-radius:12px;box-shadow:0 2px 10px -6px rgba(15,23,42,.12); }
 .indexHeader .searchBox input { font-size:14px; }
 .indexHeader .searchBox button:disabled { visibility:hidden; }
-.indexBody { display:grid;grid-template-columns:minmax(260px,.64fr) minmax(380px,1.36fr);height:max(440px,calc(100dvh - 310px));border:1px solid var(--km-line);border-radius:12px;overflow:hidden;background:var(--km-bg); }
-.domainFilters { display:flex;flex-wrap:wrap;gap:6px;padding-bottom:14px; }
-.domainFilters button { padding:7px 11px;font-size:12px;background:transparent;border:1px solid var(--km-line);border-radius:7px;transition:background var(--motion-fast) var(--ease-arrive), border-color var(--motion-fast) var(--ease-arrive), color var(--motion-fast) var(--ease-arrive); }
-.domainFilters button[aria-pressed=true] { background: var(--km-selected); border-color: var(--km-accent); color: var(--km-accent); }
+.indexBody { display:grid;grid-template-columns:minmax(270px,.64fr) minmax(380px,1.36fr);height:max(460px,calc(100dvh - 330px));border:1px solid var(--km-line);border-radius:16px;overflow:hidden;background:var(--km-bg);box-shadow:0 2px 4px rgba(15,23,42,.04),0 18px 40px -24px rgba(15,23,42,.16); }
+.domainFilters { display:flex;flex-wrap:wrap;gap:7px;padding-bottom:14px; }
+.domainFilters button { padding:7px 13px;font-size:12px;font-weight:500;background:color-mix(in srgb,var(--km-bg) 75%,transparent);border:1px solid var(--km-line);border-radius:999px;transition:background var(--motion-fast) var(--ease-arrive), border-color var(--motion-fast) var(--ease-arrive), color var(--motion-fast) var(--ease-arrive), box-shadow var(--motion-fast) var(--ease-arrive); }
+.domainFilters button:hover { border-color:color-mix(in srgb,var(--km-accent) 42%,var(--km-line));color:var(--km-accent); }
+.domainFilters button[aria-pressed=true] { background: var(--km-selected); border-color: var(--km-accent); color: var(--km-accent); font-weight:600; box-shadow:0 2px 8px -4px color-mix(in srgb,var(--km-accent) 30%,transparent); }
 .favoriteFilter { margin-left:auto; }
 .indexSummary { display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;color:var(--km-muted);font-size:12px; }
 .indexSummary button { border:0;background:none;padding:4px 0;color:var(--km-accent);font-size:12px; }

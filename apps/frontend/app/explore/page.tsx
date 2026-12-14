@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
+import { AtelierGlyph } from '@/components/icons/AtelierGlyph';
 import LandingDemo from '@/components/landing/LandingDemo';
 import CorpusObservatoryLazy from '@/components/landing/CorpusObservatoryLazy';
 import styles from '@/components/landing/LandingExplore.module.css';
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
 export default function ExplorePage() {
   return <div className={styles.page}>
     <a className={styles.skip} href="#demo">跳到演示</a>
-    <header className={styles.header}><Link href="/">证见 <span>EVI-X</span></Link><nav aria-label="产品导航"><Link href="/">返回首页</Link><Link href="/agent">进入智能研究台 ↗</Link></nav></header>
+    <header className={styles.header}><Link href="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><AtelierGlyph name="prism" variant="tile" size={18} /><span>证见 <span>EVI-X</span></span></Link><nav aria-label="产品导航"><Link href="/">返回首页</Link><Link href="/agent">进入智能研究台 ↗</Link></nav></header>
     <main className={styles.main}>
       <div className={styles.intro}><p>从问题，到有依据的行动。</p><h1>动手试试证见。</h1></div>
       <section id="demo" className={styles.demo} aria-label="产品交互演示"><LandingDemo/></section>
