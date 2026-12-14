@@ -1,0 +1,722 @@
+.anchorWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.vialTrigger,
+.appearanceTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--ide-status-border);
+  background: var(--ide-status-pill-bg);
+  color: var(--ide-status-fg);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background var(--motion-fast) var(--ease-arrive),
+    border-color var(--motion-fast) var(--ease-arrive),
+    color var(--motion-fast) var(--ease-arrive);
+}
+
+.vialTrigger:hover,
+.appearanceTrigger:hover {
+  background: var(--ide-status-hover);
+  border-color: var(--ide-accent);
+  color: var(--ide-accent);
+}
+
+.vialTriggerDanger {
+  border-color: var(--ide-del-fg);
+  color: var(--ide-del-fg);
+}
+
+.miniTube {
+  position: relative;
+  width: 7px;
+  height: 14px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ide-accent) 48%, var(--ide-border-strong));
+  background: color-mix(in srgb, var(--ide-bg-elevated) 80%, transparent);
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+}
+
+.miniLiquid {
+  display: block;
+  width: 100%;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ide-accent) 75%, #7dd3fc), var(--ide-accent));
+  transition: height var(--motion-base) var(--ease-arrive);
+}
+
+.triggerText {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.mono {
+  font-family: var(--ide-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.monoStrong {
+  font-family: var(--ide-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ide-text-muted);
+}
+
+.monoAccent {
+  font-family: var(--ide-font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ide-accent);
+}
+
+@keyframes popRise {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.vialPopover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  z-index: 95;
+  width: 472px;
+  max-width: calc(100vw - 24px);
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  border-radius: 15px;
+  border: 1px solid var(--ide-border-strong);
+  background: color-mix(in srgb, var(--ide-card-bg) 94%, transparent);
+  backdrop-filter: blur(22px) saturate(1.35);
+  box-shadow:
+    inset 0 1px 0 var(--ide-prism-specular, rgba(255, 255, 255, 0.2)),
+    0 24px 60px -16px rgba(5, 12, 22, 0.42);
+  color: var(--ide-text);
+  overflow: hidden;
+  animation: popRise var(--motion-fast) var(--ease-arrive);
+}
+
+.vialColumn {
+  padding: 14px 12px;
+  border-right: 1px solid var(--ide-border);
+  background: color-mix(in srgb, var(--ide-bg-subtle) 84%, transparent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vialCapRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.vialStage {
+  display: flex;
+  align-items: stretch;
+  gap: 7px;
+  height: 176px;
+}
+
+.glassTube {
+  position: relative;
+  width: 44px;
+  height: 100%;
+  border-radius: 22px;
+  border: 1.5px solid color-mix(in srgb, var(--ide-text) 22%, var(--ide-border-strong));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ide-bg-elevated) 75%, transparent) 0%,
+    color-mix(in srgb, var(--ide-bg) 45%, transparent) 52%,
+    color-mix(in srgb, var(--ide-bg-elevated) 80%, transparent) 100%
+  );
+  box-shadow:
+    inset 0 4px 12px rgba(0, 0, 0, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+}
+
+@keyframes liquidMeniscus {
+  0%,
+  100% {
+    transform: translateX(-8%) scaleY(1);
+  }
+  50% {
+    transform: translateX(8%) scaleY(1.22);
+  }
+}
+
+@keyframes bubbleFloat {
+  0% {
+    transform: translateY(0) scale(0.7);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.78;
+  }
+  100% {
+    transform: translateY(-76px) scale(1.1);
+    opacity: 0;
+  }
+}
+
+.liquidBody {
+  position: relative;
+  width: 100%;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ide-accent) 72%, #67e8f9) 0%,
+    var(--ide-accent) 48%,
+    color-mix(in srgb, var(--ide-accent) 78%, #0f172a) 100%
+  );
+  box-shadow: 0 -4px 16px color-mix(in srgb, var(--ide-accent) 52%, transparent);
+  transition: height var(--motion-base) var(--ease-arrive);
+}
+
+.liqWarn {
+  background: linear-gradient(180deg, #fcd34d 0%, #d97706 58%, #92400e 100%);
+  box-shadow: 0 -4px 14px rgba(217, 119, 6, 0.45);
+}
+
+.liqDanger {
+  background: linear-gradient(180deg, #fda4af 0%, #dc2626 58%, #7f1d1d 100%);
+  box-shadow: 0 -4px 14px rgba(220, 38, 38, 0.48);
+}
+
+.meniscusWave {
+  position: absolute;
+  top: -3px;
+  left: -15%;
+  width: 130%;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.52);
+  animation: liquidMeniscus 3.4s ease-in-out infinite;
+}
+
+.bubbleA,
+.bubbleB,
+.bubbleC {
+  position: absolute;
+  bottom: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  animation: bubbleFloat 3.6s ease-in infinite;
+}
+
+.bubbleA {
+  left: 10px;
+  width: 3px;
+  height: 3px;
+  animation-delay: 0.2s;
+}
+
+.bubbleB {
+  left: 22px;
+  width: 4px;
+  height: 4px;
+  animation-delay: 1.4s;
+}
+
+.bubbleC {
+  left: 31px;
+  width: 2.5px;
+  height: 2.5px;
+  animation-delay: 2.3s;
+}
+
+.glassSpecular {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 6px;
+  width: 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.08));
+  pointer-events: none;
+}
+
+.vialTicks {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 6px 0;
+  font-family: var(--ide-font-mono);
+  font-size: 9.5px;
+  color: var(--ide-text-soft);
+}
+
+.vialStatusTag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ide-accent-soft);
+  color: var(--ide-accent);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.telemetryColumn {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.verifyCard {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg-subtle);
+}
+
+.verifyTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.verifyLabel {
+  font-size: 11px;
+  color: var(--ide-text-muted);
+  font-weight: 600;
+}
+
+.verifiedBadge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ide-add-fg) 42%, transparent);
+  background: var(--ide-add-bg);
+  color: var(--ide-add-fg);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.verifyHeadline {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ide-text);
+}
+
+.sliceList {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sliceHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ide-text-muted);
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--ide-border);
+}
+
+.sliceRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ide-text-muted);
+}
+
+.sliceRow span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sliceRow strong {
+  font-family: var(--ide-font-mono);
+  font-size: 11.5px;
+  color: var(--ide-text);
+}
+
+.dotA,
+.dotB,
+.dotC {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.dotA {
+  background: var(--ide-accent);
+}
+
+.dotB {
+  background: var(--ide-gold);
+}
+
+.dotC {
+  background: #6366f1;
+}
+
+.poolBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.poolItem {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.poolMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ide-text-muted);
+}
+
+.poolMeta strong {
+  font-family: var(--ide-font-mono);
+  color: var(--ide-text);
+}
+
+.poolTrack {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ide-bg-elevated);
+  overflow: hidden;
+}
+
+.poolFillA,
+.poolFillB,
+.poolFillC {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width var(--motion-base) var(--ease-arrive);
+}
+
+.poolFillA {
+  background: linear-gradient(90deg, var(--ide-accent), #38bdf8);
+}
+
+.poolFillB {
+  background: linear-gradient(90deg, #6366f1, #a78bfa);
+}
+
+.poolFillC {
+  background: linear-gradient(90deg, var(--ide-gold), var(--ide-accent));
+}
+
+.vialActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.vialActionBtn,
+.vialActionPrimary {
+  border-radius: 7px;
+  padding: 5px 11px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) var(--ease-arrive),
+    border-color var(--motion-fast) var(--ease-arrive),
+    filter var(--motion-fast) var(--ease-arrive);
+}
+
+.vialActionBtn {
+  border: 1px solid var(--ide-border-strong);
+  background: var(--ide-bg-subtle);
+  color: var(--ide-text);
+}
+
+.vialActionBtn:hover {
+  border-color: var(--ide-accent);
+  color: var(--ide-accent);
+}
+
+.vialActionPrimary {
+  border: 0;
+  background: var(--ide-accent);
+  color: var(--ide-accent-fg);
+}
+
+.vialActionPrimary:hover {
+  filter: brightness(1.06);
+}
+
+/* Prism Appearance Popover */
+.appearancePopover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: 0;
+  z-index: 95;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  padding: 15px 16px;
+  border-radius: 15px;
+  border: 1px solid var(--ide-border-strong);
+  background: color-mix(in srgb, var(--ide-card-bg) 94%, transparent);
+  backdrop-filter: blur(22px) saturate(1.35);
+  box-shadow:
+    inset 0 1px 0 var(--ide-prism-specular, rgba(255, 255, 255, 0.2)),
+    0 24px 60px -16px rgba(5, 12, 22, 0.42);
+  color: var(--ide-text);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: popRise var(--motion-fast) var(--ease-arrive);
+}
+
+.popHeader strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--ide-text);
+}
+
+.popHeader span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ide-text-muted);
+}
+
+.popSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.popLabel {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ide-text-muted);
+}
+
+.paletteGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.paletteCard,
+.paletteCardActive {
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg-subtle);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: left;
+  transition:
+    border-color var(--motion-fast) var(--ease-arrive),
+    box-shadow var(--motion-fast) var(--ease-arrive);
+}
+
+.paletteCard:hover {
+  border-color: var(--ide-border-strong);
+}
+
+.paletteCardActive {
+  border-color: var(--ide-accent);
+  box-shadow: 0 0 0 1px var(--ide-accent);
+}
+
+.palettePreview {
+  display: flex;
+  height: 36px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(128, 128, 128, 0.2);
+}
+
+.palettePreview > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+}
+
+.palettePreview em {
+  display: block;
+  width: 72%;
+  height: 60%;
+  border-radius: 3px;
+  border: 1px solid rgba(128, 128, 128, 0.2);
+}
+
+.paletteText {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.paletteText strong {
+  font-size: 12px;
+  color: var(--ide-text);
+}
+
+.paletteText span {
+  font-size: 10.5px;
+  color: var(--ide-text-soft);
+}
+
+.accentRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.accentPill,
+.accentPillActive {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--ide-border);
+  background: var(--ide-bg-subtle);
+  color: var(--ide-text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--ease-arrive),
+    color var(--motion-fast) var(--ease-arrive),
+    background var(--motion-fast) var(--ease-arrive);
+}
+
+.accentPill i,
+.accentPillActive i {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.accentPillActive {
+  border-color: var(--ide-accent);
+  background: var(--ide-accent-soft);
+  color: var(--ide-accent);
+}
+
+.toggleList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.toggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--ide-bg-subtle);
+  border: 1px solid var(--ide-border);
+  font-size: 12px;
+  color: var(--ide-text);
+  cursor: pointer;
+}
+
+.toggleRow input {
+  accent-color: var(--ide-accent);
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .vialPopover {
+    grid-template-columns: 1fr;
+    width: 320px;
+  }
+  .vialColumn {
+    border-right: 0;
+    border-bottom: 1px solid var(--ide-border);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vialPopover,
+  .appearancePopover,
+  .meniscusWave,
+  .bubbleA,
+  .bubbleB,
+  .bubbleC {
+    animation: none !important;
+  }
+
+  .vialTrigger,
+  .appearanceTrigger,
+  .miniLiquid,
+  .liquidBody,
+  .poolFillA,
+  .poolFillB,
+  .poolFillC {
+    transition: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .vialPopover,
+  .appearancePopover,
+  .vialTrigger,
+  .appearanceTrigger,
+  .verifyCard,
+  .paletteCard,
+  .toggleRow {
+    background: Canvas;
+    color: CanvasText;
+    border-color: ButtonText;
+    box-shadow: none;
+  }
+
+  .paletteCardActive,
+  .accentPillActive,
+  .vialActionPrimary,
+  .verifiedBadge {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+
+  .vialTrigger:focus-visible,
+  .appearanceTrigger:focus-visible,
+  .paletteCard:focus-visible,
+  .accentPill:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}

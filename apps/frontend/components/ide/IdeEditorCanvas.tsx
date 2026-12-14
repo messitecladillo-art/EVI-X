@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type {
   PaperAnnotation,
   PaperSectionDiff,
@@ -60,6 +60,10 @@ const IdeSpillViewerTab = dynamic(() => import('./IdeSpillViewerTab'), {
 const IdeLibraryHubTab = dynamic(() => import('./IdeLibraryHubTab'), {
   ssr: false,
   loading: () => <p role="status" className={styles.paneInnerPad}>正在载入优秀案例与科研资料库…</p>,
+});
+const IdeModelsLedgerTab = dynamic(() => import('./IdeModelsLedgerTab'), {
+  ssr: false,
+  loading: () => <p role="status" className={styles.paneInnerPad}>正在载入已锁定实证模型台账…</p>,
 });
 const IdeArtifactShelfTab = dynamic(() => import('./IdeArtifactShelfTab'), {
   ssr: false,
@@ -535,6 +539,16 @@ export default function IdeEditorCanvas({
       );
     }
 
+    if (tab.kind === 'models') {
+      return (
+        <IdeModelsLedgerTab
+          report={report}
+          analysisStudio={panels.analysis}
+          onJumpToSection={sectionId => onOpenSection(sectionId)}
+        />
+      );
+    }
+
     if (thisPanelKey) {
       return <div className={styles.paneInnerPad}>{panels[thisPanelKey]}</div>;
     }
@@ -544,6 +558,12 @@ export default function IdeEditorCanvas({
         <ReportPaper content={report} activeSectionId={tab.anchor ?? null} />
       </div>
     );
+  };
+
+  const handleRimMove = (e: ReactMouseEvent<HTMLElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty('--prism-mx', `${e.clientX - rect.left}px`);
+    e.currentTarget.style.setProperty('--prism-my', `${e.clientY - rect.top}px`);
   };
 
   const renderGroup = (group: IdeTabGroup) => {
@@ -586,10 +606,11 @@ export default function IdeEditorCanvas({
               }}
             />
 
+            <div className={styles.prismHorizonLayer} aria-hidden="true" />
             <div className={styles.welcomeStage}>
               <div className={styles.welcomeEyebrow}>
                 <span className={styles.welcomeEyebrowDot} aria-hidden="true" />
-                <span>证见 EVI-X · 实证调研与国赛排印工坊</span>
+                <span>证见 EVI-X · 光学实证调研与国赛排印工坊</span>
               </div>
 
               <h1 className={styles.emptyTitle}>把真实调查数据，锻造成出版级实证报告</h1>
@@ -598,28 +619,94 @@ export default function IdeEditorCanvas({
                 <CaliperSeal mode="spine" />
               </div>
 
-              <div className={styles.welcomeTelemetry} aria-label="核心研究引擎指标">
-                <span className={styles.welcomeTelemetryPill}>
-                  <span className={styles.welcomeTelemetryNum}>205</span> 篇国奖语料
-                </span>
-                <span className={styles.welcomeTelemetryPill}>
-                  <span className={styles.welcomeTelemetryNum}>2,845</span> 县域图鉴
-                </span>
-                <span className={styles.welcomeTelemetryPill}>
-                  <span className={styles.welcomeTelemetryNum}>21</span> 阶实证计量
-                </span>
-                <span className={styles.welcomeTelemetryPill}>
-                  <span className={styles.welcomeTelemetryNum}>14</span> 幅原生矢量图
-                </span>
-                <span className={styles.welcomeTelemetryPill}>
-                  双卷 <span className={styles.welcomeTelemetryNum}>DOCX &amp; XeLaTeX</span>
-                </span>
+              <div className={styles.welcomeBento} aria-label="实证引擎状态与能力池">
+                <div
+                  className={`${styles.welcomeBentoCard} ${styles.prismRimSurface}`}
+                  onMouseMove={handleRimMove}
+                >
+                  <div className={styles.bentoHead}>
+                    <span className={styles.bentoTitle}>31 阶实证完备度矩阵</span>
+                    <span className={styles.bentoSub}>
+                      {report.quality?.results.length
+                        ? `已锁定 ${report.quality.results.length} 项`
+                        : '31 阶引擎待命'}
+                    </span>
+                  </div>
+                  <div className={styles.activityMatrix} aria-hidden="true">
+                    {Array.from({ length: 36 }, (_, i) => {
+                      const lockedCount = report.quality?.results.length ?? 0;
+                      const lv =
+                        lockedCount > 0
+                          ? i < lockedCount
+                            ? i % 3 === 0
+                              ? styles.matrixCellL3
+                              : styles.matrixCellL2
+                            : styles.matrixCellL1
+                          : (i * 7 + 3) % 11 < 3
+                            ? styles.matrixCellL3
+                            : (i * 5 + 1) % 7 < 3
+                              ? styles.matrixCellL2
+                              : (i + 2) % 3 === 0
+                                ? styles.matrixCellL1
+                                : '';
+                      return <span key={i} className={`${styles.matrixCell} ${lv}`} />;
+                    })}
+                  </div>
+                  <div className={styles.bentoStatRow}>
+                    <span className={styles.bentoBigNum}>
+                      {report.quality?.results.length
+                        ? `${report.quality.results.length} 项模型已锁定`
+                        : '0 积分 · 秒级直出'}
+                    </span>
+                    <span className={styles.bentoSub}>四阶质控 → HC3 → 文本 NLP</span>
+                  </div>
+                </div>
+
+                <div
+                  className={`${styles.welcomeBentoCard} ${styles.prismRimSurface}`}
+                  onMouseMove={handleRimMove}
+                >
+                  <div className={styles.bentoHead}>
+                    <span className={styles.bentoTitle}>国赛资料库与实证能力池</span>
+                    <span className={styles.bentoSub}>实时就绪</span>
+                  </div>
+                  <div className={styles.bentoPoolList}>
+                    <div className={styles.bentoPoolRow}>
+                      <div className={styles.bentoPoolMeta}>
+                        <span>历届国奖真封面与脉络档案馆</span>
+                        <strong>204 篇 · 仅脉络</strong>
+                      </div>
+                      <div className={styles.bentoPoolTrack}>
+                        <span className={styles.bentoPoolFill} style={{ width: '100%' }} />
+                      </div>
+                    </div>
+                    <div className={styles.bentoPoolRow}>
+                      <div className={styles.bentoPoolMeta}>
+                        <span>本地实证计量、矢量图与三线表</span>
+                        <strong>31 阶 · 19 图</strong>
+                      </div>
+                      <div className={styles.bentoPoolTrack}>
+                        <span className={styles.bentoPoolFill} style={{ width: '96%' }} />
+                      </div>
+                    </div>
+                    <div className={styles.bentoPoolRow}>
+                      <div className={styles.bentoPoolMeta}>
+                        <span>县域图鉴与双卷排印导出引擎</span>
+                        <strong>2,845 县 · DOCX/TeX</strong>
+                      </div>
+                      <div className={styles.bentoPoolTrack}>
+                        <span className={styles.bentoPoolFill} style={{ width: '100%' }} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className={styles.welcomeGrid}>
                 <button
                   type="button"
-                  className={styles.welcomeCard}
+                  className={`${styles.welcomeCard} ${styles.prismRimSurface}`}
+                  onMouseMove={handleRimMove}
                   onClick={() => emptyFileInputRef.current?.click()}
                 >
                   <span className={`${styles.welcomeCardIcon} ${styles.welcomeCardToneEmerald}`} aria-hidden="true">
@@ -631,7 +718,7 @@ export default function IdeEditorCanvas({
                   <span className={styles.welcomeCardBody}>
                     <span className={styles.welcomeCardTitle}>导入真实问卷 CSV</span>
                     <span className={styles.welcomeCardDesc}>
-                      一键执行四阶质控、26 阶实证计量与全套矢量图起草
+                      一键执行四阶质控、31 阶实证计量与全套矢量图起草
                     </span>
                   </span>
                   <span className={styles.welcomeCardArrow} aria-hidden="true">›</span>
@@ -639,7 +726,8 @@ export default function IdeEditorCanvas({
 
                 <button
                   type="button"
-                  className={styles.welcomeCard}
+                  className={`${styles.welcomeCard} ${styles.prismRimSurface}`}
+                  onMouseMove={handleRimMove}
                   onClick={() => (onStartTopicBrief ? onStartTopicBrief() : onFocusAgent())}
                 >
                   <span className={`${styles.welcomeCardIcon} ${styles.welcomeCardToneTeal}`} aria-hidden="true">
@@ -659,7 +747,8 @@ export default function IdeEditorCanvas({
 
                 <button
                   type="button"
-                  className={styles.welcomeCard}
+                  className={`${styles.welcomeCard} ${styles.prismRimSurface}`}
+                  onMouseMove={handleRimMove}
                   onClick={onOpenLibraryHub}
                 >
                   <span className={`${styles.welcomeCardIcon} ${styles.welcomeCardToneGold}`} aria-hidden="true">
@@ -676,7 +765,8 @@ export default function IdeEditorCanvas({
 
                 <button
                   type="button"
-                  className={styles.welcomeCard}
+                  className={`${styles.welcomeCard} ${styles.prismRimSurface}`}
+                  onMouseMove={handleRimMove}
                   onClick={onOpenCommandPalette}
                 >
                   <span className={`${styles.welcomeCardIcon} ${styles.welcomeCardToneIndigo}`} aria-hidden="true">
@@ -703,7 +793,7 @@ export default function IdeEditorCanvas({
                 <svg viewBox="0 0 20 20" width={15} height={15} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M10 13.5V4.5M6.5 8 10 4.5 13.5 8M4 14.5v1a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1" />
                 </svg>
-                <span>拖入 .csv 问卷数据或 .json 工程备份，即刻启动四阶质控与 26 阶实证建模</span>
+                <span>拖入 .csv 问卷数据或 .json 工程备份，即刻启动四阶质控与 31 阶实证建模</span>
               </button>
 
               <div className={styles.shortcutTable}>

@@ -2,6 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/agent/icons';
+import {
+  DEFAULT_PRISM_CONFIG,
+  type PrismOpticalConfig,
+} from '@/lib/ide/prism-appearance';
+import {
+  OpticalReadinessVialTrigger,
+  PrismAppearanceTrigger,
+} from './IdePrismOpticalPopovers';
 import styles from './IdeWorkbench.module.css';
 
 export type IdeExportKind =
@@ -23,6 +31,14 @@ type Props = {
   mainChars: number;
   estimatedPages: number;
   pageLimit: number;
+  modelsCount?: number;
+  chartsCount?: number;
+  tablesCount?: number;
+  refsCount?: number;
+  running?: boolean;
+  prismConfig?: PrismOpticalConfig;
+  onChangePrismConfig?: (next: PrismOpticalConfig) => void;
+  onOpenModels?: () => void;
   exportingLabel: string | null;
   onMountOrSyncLocalFolder?: () => void;
   onToggleProblems: () => void;
@@ -42,6 +58,14 @@ export default function IdeStatusBar({
   mainChars,
   estimatedPages,
   pageLimit,
+  modelsCount = 0,
+  chartsCount = 0,
+  tablesCount = 0,
+  refsCount = 0,
+  running = false,
+  prismConfig = DEFAULT_PRISM_CONFIG,
+  onChangePrismConfig,
+  onOpenModels,
   exportingLabel,
   onMountOrSyncLocalFolder,
   onToggleProblems,
@@ -69,8 +93,6 @@ export default function IdeStatusBar({
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [menuOpen]);
-
-  const overPageLimit = estimatedPages > pageLimit;
 
   const triggerExport = (kind: IdeExportKind) => {
     setMenuOpen(false);
@@ -143,23 +165,28 @@ export default function IdeStatusBar({
           <span className={styles.statusMono}>{Math.round(juryScore)}/100</span>
         </button>
 
-        <button
-          type="button"
-          className={`${styles.statusItemBtn} ${styles.statusPillPages} ${overPageLimit ? styles.statusWarn : ''}`}
-          title="正本卷含封面、摘要、目录与正文，须控制在 65 页以内"
-          onClick={onToggleProblems}
-        >
-          <span>
-            正文 <span className={styles.statusMono}>{mainChars.toLocaleString('zh-CN')}</span> 字 · 正本预估{' '}
-            <span className={styles.statusMono}>
-              {estimatedPages}/{pageLimit}
-            </span>{' '}
-            页
-          </span>
-        </button>
+        <OpticalReadinessVialTrigger
+          estimatedPages={estimatedPages}
+          pageLimit={pageLimit}
+          mainChars={mainChars}
+          juryScore={juryScore}
+          modelsCount={modelsCount}
+          chartsCount={chartsCount}
+          tablesCount={tablesCount}
+          refsCount={refsCount}
+          passedChecks={passedChecks}
+          totalChecks={totalChecks}
+          running={running}
+          onOpenPreflight={onOpenPreflight}
+          onOpenModels={onOpenModels ?? onToggleProblems}
+        />
       </div>
 
       <div className={styles.statusCluster}>
+        {onChangePrismConfig && (
+          <PrismAppearanceTrigger config={prismConfig} onChange={onChangePrismConfig} />
+        )}
+
         <button
           type="button"
           className={styles.statusItemBtn}

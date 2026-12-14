@@ -79,6 +79,8 @@ export default function ReportCaseLibrary() {
   const [year, setYear] = useState('');
   const [pageIdx, setPageIdx] = useState(1);
   const [selected, setSelected] = useState<ArchiveStructureRecord | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
   const [brokenCovers, setBrokenCovers] = useState<Record<string, boolean>>({});
   const closeButton = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -164,8 +166,65 @@ export default function ReportCaseLibrary() {
     [visible, safePage],
   );
   const filtered = Boolean(query || domain || method || year);
-  const open = selected !== null;
-  const close = useCallback(() => setSelected(null), []);
+  const open = selected !== null || compareOpen;
+  const close = useCallback(() => {
+    setSelected(null);
+    setCompareOpen(false);
+  }, []);
+
+  const allKnownById = useMemo(() => {
+    const map = new Map<string, ArchiveStructureRecord>();
+    for (const item of FLAGSHIP_RECORDS) map.set(item.id, item);
+    for (const item of archiveItems) map.set(item.id, item);
+    return map;
+  }, [archiveItems]);
+
+  const compareItems = useMemo(
+    () =>
+      compareIds
+        .map(id => allKnownById.get(id))
+        .filter((x): x is ArchiveStructureRecord => Boolean(x)),
+    [compareIds, allKnownById],
+  );
+
+  const compareMethodMatrix = useMemo(() => {
+    const freq = new Map<string, number>();
+    for (const item of compareItems) {
+      for (const m of item.methods) freq.set(m, (freq.get(m) ?? 0) + 1);
+    }
+    return [...freq.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'))
+      .map(([name, count]) => ({
+        name,
+        count,
+        sharedAll: compareItems.length >= 2 && count === compareItems.length,
+      }));
+  }, [compareItems]);
+
+  function toggleCompare(id: string) {
+    setCompareIds(prev => {
+      if (prev.includes(id)) return prev.filter(x => x !== id);
+      if (prev.length >= 3) return [...prev.slice(1), id];
+      return [...prev, id];
+    });
+  }
+
+  function applyMergedCompareToIde() {
+    if (compareItems.length < 2) return;
+    const mergedMethods = compareMethodMatrix.map(m => m.name).slice(0, 6);
+    const mergedTitles = compareItems.map(c => c.title.slice(0, 16)).join('、');
+    window.dispatchEvent(
+      new CustomEvent('evix:apply-case-skeleton', {
+        detail: {
+          title: `${mergedTitles}等 ${compareItems.length} 篇标杆对比融合方案`,
+          archetypeLabel: compareItems[0].archetypeLabel,
+          methods: mergedMethods,
+          outline: compareItems[0].outline,
+        },
+      }),
+    );
+    setCompareOpen(false);
+  }
 
   function openStructure(item: ArchiveStructureRecord, el: HTMLElement) {
     trigger.current = el;
@@ -496,6 +555,22 @@ export default function ReportCaseLibrary() {
                   <span className={styles.number} aria-hidden="true">
                     {String(globalNo).padStart(2, '0')}
                   </span>
+                  <button
+                    type="button"
+                    data-testid="case-compare-toggle"
+                    aria-pressed={compareIds.includes(item.id)}
+                    className={
+                      compareIds.includes(item.id)
+                        ? styles.compareToggleActive
+                        : styles.compareToggle
+                    }
+                    onClick={event => {
+                      event.stopPropagation();
+                      toggleCompare(item.id);
+                    }}
+                  >
+                    {compareIds.includes(item.id) ? '✓ 已选对比' : '+ 加入对比'}
+                  </button>
                 </article>
               );
             })}
@@ -521,6 +596,48 @@ export default function ReportCaseLibrary() {
                 下一页 →
               </button>
             </nav>
+          )}
+
+          {compareItems.length > 0 && (
+            <div className={styles.compareDock} data-testid="case-compare-dock" role="region" aria-label="多篇范文结构对比栏">
+              <div className={styles.compareDockChips}>
+                <span className={styles.compareDockLabel}>
+                  脉络横向对比 ({compareItems.length}/3)
+                </span>
+                {compareItems.map(item => (
+                  <span key={item.id} className={styles.compareDockChip}>
+                    <span>{item.title.slice(0, 14)}</span>
+                    <button
+                      type="button"
+                      aria-label={`移出对比：${item.title}`}
+                      onClick={() => toggleCompare(item.id)}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className={styles.compareDockActions}>
+                <button
+                  type="button"
+                  className={styles.compareDockClear}
+                  onClick={() => setCompareIds([])}
+                >
+                  清空
+                </button>
+                <button
+                  type="button"
+                  data-testid="case-compare-open-btn"
+                  disabled={compareItems.length < 2}
+                  className={styles.compareDockPrimary}
+                  onClick={() => setCompareOpen(true)}
+                >
+                  {compareItems.length < 2
+                    ? '请再选 1 篇开始对比'
+                    : `横向拆解对比 (${compareItems.length} 篇) →`}
+                </button>
+              </div>
+            </div>
           )}
         </>
       )}
@@ -650,6 +767,166 @@ export default function ReportCaseLibrary() {
                   </section>
                 </div>
               </div>
+            </section>
+          </div>,
+          document.body,
+        )}
+
+      {compareOpen &&
+        compareItems.length >= 2 &&
+        createPortal(
+          <div
+            className={styles.overlay}
+            data-theme={theme}
+            onMouseDown={event => {
+              if (event.target === event.currentTarget) setCompareOpen(false);
+            }}
+          >
+            <section
+              className={styles.compareDialog}
+              data-testid="case-compare-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="case-compare-title"
+              onKeyDown={handleKey}
+            >
+              <header className={styles.dialogHeader}>
+                <div>
+                  <span>
+                    多篇获奖范文横向结构拆解 · 共有标配 vs 差异化加分方法（正文细节严格隐藏）
+                  </span>
+                  <h2 id="case-compare-title">
+                    {compareItems.length} 篇获奖范文封面、方法阶梯与章节骨架并行对照
+                  </h2>
+                </div>
+                <button
+                  ref={closeButton}
+                  type="button"
+                  aria-label="关闭横向对比"
+                  onClick={() => setCompareOpen(false)}
+                >
+                  ×
+                </button>
+              </header>
+
+              <div className={styles.compareBody}>
+                <div
+                  className={styles.compareCoversRow}
+                  style={{ gridTemplateColumns: `repeat(${compareItems.length}, minmax(0, 1fr))` }}
+                >
+                  {compareItems.map(item => (
+                    <div key={item.id} className={styles.compareColCard}>
+                      <div className={styles.compareCoverThumb}>
+                        {item.coverUrl && !brokenCovers[item.id] ? (
+                          // eslint-disable-next-line @next/next/no-img-element -- Cover page only.
+                          <img src={item.coverUrl} alt={`${item.title} 封面`} />
+                        ) : (
+                          <div className={styles.atelierCoverFallback}>
+                            <span className={styles.atelierCoverEyebrow}>
+                              {item.edition || '获奖结构档案'}
+                            </span>
+                            <strong>{item.title}</strong>
+                          </div>
+                        )}
+                      </div>
+                      <h4>{item.title}</h4>
+                      <div className={styles.compareMetaLine}>
+                        <span>{item.domain}</span>
+                        <span>{item.archetypeLabel}</span>
+                        <span>{item.pages ? `${item.pages} 页` : '标准篇幅'}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <section className={styles.structureBlock}>
+                  <div className={styles.blockHeadRow}>
+                    <h3>一、统计方法阶梯覆盖对比矩阵</h3>
+                    <span className={styles.hiddenDetailBadge}>
+                      共识别 {compareMethodMatrix.length} 项核心方法 · 绿色为全员共有标配
+                    </span>
+                  </div>
+                  <div className={styles.compareTableWrap}>
+                    <table className={styles.compareMatrix}>
+                      <thead>
+                        <tr>
+                          <th>统计与研究方法</th>
+                          <th>类型标注</th>
+                          {compareItems.map(item => (
+                            <th key={item.id}>{item.title.slice(0, 14)}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {compareMethodMatrix.map(row => (
+                          <tr key={row.name}>
+                            <td>
+                              <strong>{row.name}</strong>
+                            </td>
+                            <td>
+                              <span
+                                className={
+                                  row.sharedAll
+                                    ? styles.sharedMethodBadge
+                                    : styles.diffMethodBadge
+                                }
+                              >
+                                {row.sharedAll ? '共有标配' : '差异化加分'}
+                              </span>
+                            </td>
+                            {compareItems.map(item => {
+                              const hit = item.methods.includes(row.name);
+                              return (
+                                <td key={item.id} className={hit ? styles.cellHit : styles.cellMiss}>
+                                  {hit ? '● 采用' : '—'}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section className={styles.structureBlock}>
+                  <div className={styles.blockHeadRow}>
+                    <h3>二、章节结构大纲并行对照</h3>
+                    <span className={styles.hiddenDetailBadge}>仅开放目录脉络 · 正文细节已隐藏</span>
+                  </div>
+                  <div
+                    className={styles.compareOutlinesGrid}
+                    style={{ gridTemplateColumns: `repeat(${compareItems.length}, minmax(0, 1fr))` }}
+                  >
+                    {compareItems.map(item => (
+                      <div key={item.id} className={styles.compareOutlineCol}>
+                        <h5>{item.title.slice(0, 20)}</h5>
+                        <ul>
+                          {item.outline.slice(0, 10).map((heading, idx) => (
+                            <li key={idx}>
+                              <span>{String(idx + 1).padStart(2, '0')}</span>
+                              <strong>{heading}</strong>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+
+              <footer className={styles.compareFooter}>
+                <span className={styles.compareFooterNote}>
+                  融合多篇标杆的差异化方法阶梯，在严守学术原创边界前提下为当前课题重组实证框架
+                </span>
+                <button
+                  type="button"
+                  className={styles.compareMergeBtn}
+                  onClick={applyMergedCompareToIde}
+                >
+                  融合这 {compareItems.length} 篇高分方法阶梯套用到当前课题 ↗
+                </button>
+              </footer>
             </section>
           </div>,
           document.body,

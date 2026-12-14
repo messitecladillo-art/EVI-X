@@ -98,6 +98,8 @@ type Props = {
   onDeepExpandUnlocks?: () => void;
   executionMode?: 'fast-rich' | 'deep-llm';
   onToggleExecutionMode?: (next: 'fast-rich' | 'deep-llm') => void;
+  focusChatMode?: boolean;
+  onToggleFocusChat?: () => void;
   draftSeed?: { id: number; text: string } | null;
 };
 
@@ -222,6 +224,8 @@ export default function IdeAgentPane({
   onDeepExpandUnlocks,
   executionMode = 'fast-rich',
   onToggleExecutionMode,
+  focusChatMode = false,
+  onToggleFocusChat,
   draftSeed = null,
 }: Props) {
   const [draft, setDraft] = useState('');
@@ -400,14 +404,40 @@ export default function IdeAgentPane({
         </button>
 
         <div className={styles.dockActions}>
+          {onToggleFocusChat && (
+            <div className={styles.focusModeSwitch} role="group" aria-label="工作台与专注对话模式切换">
+              <button
+                type="button"
+                data-testid="ide-mode-studio"
+                aria-pressed={!focusChatMode}
+                className={!focusChatMode ? styles.focusModeBtnActive : styles.focusModeBtn}
+                onClick={() => {
+                  if (focusChatMode) onToggleFocusChat();
+                }}
+              >
+                工作台
+              </button>
+              <button
+                type="button"
+                data-testid="ide-focus-chat-toggle"
+                aria-pressed={focusChatMode}
+                className={focusChatMode ? styles.focusModeBtnActive : styles.focusModeBtn}
+                onClick={() => {
+                  if (!focusChatMode) onToggleFocusChat();
+                }}
+              >
+                专注对话
+              </button>
+            </div>
+          )}
           <span className={styles.dockTelemetryChip} aria-live="polite">
             {running
-              ? `运算 ${formatSeconds(liveNowMs || liveStep?.elapsedMs)}`
+              ? `${formatSeconds(liveNowMs || liveStep?.elapsedMs)}`
               : pendingChangeCount > 0
-                ? `待审 ${pendingChangeCount} 项`
+                ? `待审 ${pendingChangeCount}`
                 : modelsCount > 0
-                  ? `${modelsCount} 模型 · ${juryScore}分`
-                  : '26阶就绪'}
+                  ? `${modelsCount}阶·${juryScore}分`
+                  : '31阶'}
           </span>
           <button
             type="button"
@@ -415,7 +445,7 @@ export default function IdeAgentPane({
             title="新建研究对话"
             onClick={onNewThread}
           >
-            ＋ 新建对话
+            ＋ 新对话
           </button>
           <button
             type="button"
@@ -423,7 +453,7 @@ export default function IdeAgentPane({
             title="导入 .csv 问卷数据、研究图片或 .json 工程备份"
             onClick={() => fileInputRef.current?.click()}
           >
-            导入数据/备份
+            导入
           </button>
           <input
             ref={fileInputRef}
@@ -482,7 +512,7 @@ export default function IdeAgentPane({
               <h2 className={styles.agentWelcomeTitle}>实证调研助手就绪</h2>
               <span className={styles.agentEngineBadge}>
                 <span className={styles.agentEnginePulse} aria-hidden="true" />
-                <span>26 阶实证引擎在线</span>
+                <span>31 阶实证引擎在线</span>
               </span>
             </div>
             <p className={styles.agentWelcomeDesc}>
@@ -509,7 +539,7 @@ export default function IdeAgentPane({
               >
                 <span className={styles.starterContent}>
                   <span className={styles.starterTitle}>@全流程成稿 一键清洗、建模并起草</span>
-                  <span className={styles.starterMeta}>四阶质控 · 26 阶计量 · 开放文本 NLP · 帕累托 · 双卷 CTeX</span>
+                  <span className={styles.starterMeta}>四阶质控 · 31 阶计量 · 开放文本 NLP · 帕累托 · 双卷 CTeX</span>
                 </span>
                 <span className={styles.starterChevron} aria-hidden="true">›</span>
               </button>
@@ -950,7 +980,7 @@ export default function IdeAgentPane({
                       ? isSignedIn
                         ? 'DeepSeek 并发深扩'
                         : '深度模式 · 需登录'
-                      : '本地 26 阶 · 0 积分'}
+                      : '本地 31 阶 · 0 积分'}
                   </span>
                 </span>
               )}
@@ -1015,7 +1045,7 @@ export default function IdeAgentPane({
                     type="button"
                     aria-pressed={executionMode === 'fast-rich'}
                     className={`${styles.modeToggleBtn} ${executionMode === 'fast-rich' ? styles.modeToggleBtnActive : ''}`}
-                    title="极速满血模式：约 1 秒直出 26 阶实证统计、全套矢量图表与规范底稿（0 积分）"
+                    title="极速满血模式：约 1 秒直出 31 阶实证统计、全套矢量图表与规范底稿（0 积分）"
                     onClick={() => onToggleExecutionMode('fast-rich')}
                   >
                     <Icon name="modeling" size={12} variant="duotone" />
@@ -1025,7 +1055,7 @@ export default function IdeAgentPane({
                     type="button"
                     aria-pressed={executionMode === 'deep-llm'}
                     className={`${styles.modeToggleBtn} ${executionMode === 'deep-llm' ? styles.modeToggleBtnDeepActive : ''}`}
-                    title="深度学术模式：先算 26 阶统计锁定数字，再并发执行 8 章节学术深扩与双语文献核验"
+                    title="深度学术模式：先算 31 阶统计锁定数字，再并发执行 8 章节学术深扩与双语文献核验"
                     onClick={() => onToggleExecutionMode('deep-llm')}
                   >
                     <Icon name="prism" size={12} variant="duotone" />
@@ -1058,8 +1088,8 @@ export default function IdeAgentPane({
               {running
                 ? `正在运行：${liveStep?.label ?? '初始化研究编排'} (${formatSeconds(liveNowMs || liveStep?.elapsedMs)})`
                 : executionMode === 'deep-llm'
-                  ? '深度：26 阶锁数字 + 8 章节并发学术深扩与双语文献核验'
-                  : '极速：本地 26 阶计量 · 全套矢量图与三线表 · 0 积分'}
+                  ? '深度：31 阶锁数字 + 8 章节并发学术深扩与双语文献核验'
+                  : '极速：本地 31 阶计量 · 全套矢量图与三线表 · 0 积分'}
             </span>
             <span className={styles.composerShortcutHint}>Enter ↵</span>
           </div>

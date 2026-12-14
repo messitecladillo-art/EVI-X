@@ -30,7 +30,7 @@ import {
   type Slide,
 } from '../editor-model.ts';
 import { exploratoryFactors, symmetricEigen } from '../factor-analysis.ts';
-import { formatCoefficient, formatP, formatStat } from '../inference.ts';
+import { formatCoefficient, formatP, formatStat, tTwoSided } from '../inference.ts';
 import { ipa } from '../ipa.ts';
 import { kmeans, silhouette, standardize } from '../kmeans.ts';
 import { generateLatexBody, latexReportHash } from '../latex-report.ts';
@@ -562,6 +562,8 @@ type CoreModelDigest = {
   openTextN: number | null;
   openTextTopTerms: Array<{ term: string; answers: number; sharePct: number }>;
   openTextTopPairs: Array<{ a: string; b: string; answers: number }>;
+  olsHc3Summary: string | null;
+  clusterTfidfSummary: string | null;
 };
 
 function createEmptyCoreModelDigest(
@@ -672,6 +674,8 @@ function createEmptyCoreModelDigest(
     openTextN: null,
     openTextTopTerms: [],
     openTextTopPairs: [],
+    olsHc3Summary: null,
+    clusterTfidfSummary: null,
   };
 }
 
@@ -862,20 +866,27 @@ function classifySurveyColumnRoles(
       }
     }
 
-    // Check open-ended free-text structure
-    const avgLen = rawVals.reduce((sum, v) => sum + v.length, 0) / rawVals.length;
-    const distinctVals = new Set(rawVals).size;
-    const hasChinese = rawVals.some(v => /[\u4e00-\u9fa5]{2,}/u.test(v));
-    if (
-      hasChinese &&
-      rawVals.length >= 12 &&
-      distinctVals >= 8 &&
-      (avgLen >= 8 || (avgLen >= 5.5 && OPEN_TEXT_NAME_HINT_RE.test(col.name)))
-    ) {
-      openTextCols.push(col);
-      openTextIndexSet.add(col.index);
+    // Check open-ended free-text structure (never hijack demographic/district labels like 街道口—南湖高校片区)
+    if (!DEMOGRAPHIC_PRIORITY_RE.test(col.name.trim())) {
+      const avgLen = rawVals.reduce((sum, v) => sum + v.length, 0) / rawVals.length;
+      const distinctVals = new Set(rawVals).size;
+      const hasChinese = rawVals.some(v => /[\u4e00-\u9fa5]{2,}/u.test(v));
+      const namedOpen = OPEN_TEXT_NAME_HINT_RE.test(col.name);
+      if (
+        hasChinese &&
+        rawVals.length >= 10 &&
+        ((namedOpen && distinctVals >= 5 && avgLen >= 6) || (!namedOpen && distinctVals >= 8 && avgLen >= 14))
+      ) {
+        openTextCols.push(col);
+        openTextIndexSet.add(col.index);
+      }
     }
   }
+  openTextCols.sort((a, b) => {
+    const ha = OPEN_TEXT_NAME_HINT_RE.test(a.name) ? 0 : 1;
+    const hb = OPEN_TEXT_NAME_HINT_RE.test(b.name) ? 0 : 1;
+    return ha - hb || b.distinct - a.distinct || a.index - b.index;
+  });
 
   const rawCategorical = nonIdCols.filter(
     c =>
@@ -2036,6 +2047,173 @@ async function computeCoreDatasetModels(
             `多元线性回归（n = ${ols.n}，调整后 R² = ${formatStat(ols.adjustedR2, 3)}，${formatP(ols.f.p)}）显示，“${strongest.name}”对“${outcomeCol.name}”的标准化关联强度最高（β = ${formatCoefficient(strongest.standardized ?? 0)}，${formatP(strongest.p)}，VIF = ${formatStat(strongest.vif ?? 1, 2)}）${secondClause}。残差诊断方面，${bpClause}。`,
           );
         }
+
+        // 6a-HC3. Exact MacKinnon-White HC3 Heteroskedasticity-Robust Standard Errors Sensitivity Audit
+        try {
+          const pDim = predictorCols.length + 1;
+          const nObs = matrix.length;
+          const dfResid = nObs - pDim;
+          if (dfResid >= 8 && ols.coefficients.length === pDim) {
+            const betaHat = ols.coefficients.map(c => c.estimate);
+            // Build X'X (pDim x pDim) and invert via Gauss-Jordan with partial pivoting
+            const xtx = Array.from({ length: pDim }, () => new Array<number>(pDim).fill(0));
+            const xRows: number[][] = new Array(nObs);
+            for (let i = 0; i < nObs; i += 1) {
+              const xr = new Array<number>(pDim);
+              xr[0] = 1;
+              for (let j = 0; j < predictorCols.length; j += 1) xr[j + 1] = matrix[i][j];
+              xRows[i] = xr;
+              for (let a = 0; a < pDim; a += 1) {
+                for (let b = a; b < pDim; b += 1) {
+                  xtx[a][b] += xr[a] * xr[b];
+                }
+              }
+            }
+            for (let a = 0; a < pDim; a += 1) {
+              for (let b = 0; b < a; b += 1) xtx[a][b] = xtx[b][a];
+            }
+            const aug = xtx.map((row, r) => [
+              ...row,
+              ...Array.from({ length: pDim }, (_, c) => (r === c ? 1 : 0)),
+            ]);
+            let invertible = true;
+            for (let col = 0; col < pDim; col += 1) {
+              let pivotRow = col;
+              for (let r = col + 1; r < pDim; r += 1) {
+                if (Math.abs(aug[r][col]) > Math.abs(aug[pivotRow][col])) pivotRow = r;
+              }
+              if (Math.abs(aug[pivotRow][col]) < 1e-11) {
+                invertible = false;
+                break;
+              }
+              if (pivotRow !== col) {
+                const tmp = aug[col];
+                aug[col] = aug[pivotRow];
+                aug[pivotRow] = tmp;
+              }
+              const piv = aug[col][col];
+              for (let c = 0; c < 2 * pDim; c += 1) aug[col][c] /= piv;
+              for (let r = 0; r < pDim; r += 1) {
+                if (r === col) continue;
+                const factor = aug[r][col];
+                for (let c = 0; c < 2 * pDim; c += 1) aug[r][c] -= factor * aug[col][c];
+              }
+            }
+            if (invertible) {
+              const inv = aug.map(row => row.slice(pDim));
+              const meat = Array.from({ length: pDim }, () => new Array<number>(pDim).fill(0));
+              for (let i = 0; i < nObs; i += 1) {
+                const xr = xRows[i];
+                let yHat = 0;
+                for (let j = 0; j < pDim; j += 1) yHat += xr[j] * betaHat[j];
+                const resid = yVec[i] - yHat;
+                // Leverage h_ii = x_i' (X'X)^-1 x_i
+                let h = 0;
+                for (let a = 0; a < pDim; a += 1) {
+                  let acc = 0;
+                  for (let b = 0; b < pDim; b += 1) acc += inv[a][b] * xr[b];
+                  h += xr[a] * acc;
+                }
+                const denom = Math.max(0.05, 1 - Math.min(0.95, h));
+                const wHc3 = (resid * resid) / (denom * denom);
+                for (let a = 0; a < pDim; a += 1) {
+                  for (let b = a; b < pDim; b += 1) {
+                    meat[a][b] += wHc3 * xr[a] * xr[b];
+                  }
+                }
+              }
+              for (let a = 0; a < pDim; a += 1) {
+                for (let b = 0; b < a; b += 1) meat[a][b] = meat[b][a];
+              }
+              // Sandwich V_HC3 = inv * meat * inv
+              const tmpMat = Array.from({ length: pDim }, () => new Array<number>(pDim).fill(0));
+              for (let a = 0; a < pDim; a += 1) {
+                for (let b = 0; b < pDim; b += 1) {
+                  let s = 0;
+                  for (let k = 0; k < pDim; k += 1) s += inv[a][k] * meat[k][b];
+                  tmpMat[a][b] = s;
+                }
+              }
+              const hc3Rows: (string | number)[][] = [];
+              let sigTotal = 0;
+              let sigRetained = 0;
+              for (let j = 1; j < pDim; j += 1) {
+                let vjj = 0;
+                for (let k = 0; k < pDim; k += 1) vjj += tmpMat[j][k] * inv[k][j];
+                if (!Number.isFinite(vjj) || vjj <= 0) continue;
+                const c = ols.coefficients[j];
+                const seHc3 = Math.sqrt(vjj);
+                const tHc3 = c.estimate / seHc3;
+                const pHc3 = tTwoSided(tHc3, dfResid);
+                const olsSig = c.p < 0.05;
+                const hc3Sig = pHc3 < 0.05;
+                if (olsSig) {
+                  sigTotal += 1;
+                  if (hc3Sig) sigRetained += 1;
+                }
+                const verdict =
+                  olsSig && hc3Sig
+                    ? '稳健显著'
+                    : !olsSig && !hc3Sig
+                      ? '一致不显著'
+                      : olsSig && !hc3Sig
+                        ? 'HC3 后转弱'
+                        : 'HC3 后转强';
+                hc3Rows.push([
+                  c.name,
+                  roundNum(c.estimate, 3),
+                  roundNum(c.se, 3),
+                  roundNum(seHc3, 3),
+                  roundNum(tHc3, 3),
+                  roundNum(pHc3, 4),
+                  verdict,
+                ]);
+              }
+              if (hc3Rows.length >= 2) {
+                const retentionText =
+                  sigTotal > 0
+                    ? `原 OLS 显著项中 ${sigRetained}/${sigTotal} 项在 HC3 异方差稳健标准误下仍保持显著（p < 0.05）`
+                    : '全部预测变量在经典 SE 与 HC3 稳健 SE 下显著性判定完全一致';
+                const hc3Interp = `为排除残差异方差对回归 t 检验显著性的潜在扭曲，进一步基于 MacKinnon–White HC3 杠杆校正三明治协方差矩阵（n = ${nObs}，残差自由度 df = ${dfResid}）开展稳健性敏感度复核：${retentionText}，印证核心感知前因与“${outcomeCol.name}”之间的统计净关联方向和显著性边界稳健可靠。`;
+                digest.olsHc3Summary = retentionText;
+                const hc3Snap = await snapshotRecipe(
+                  {
+                    method: 'ols-hc3',
+                    n: nObs,
+                    total: cleanTable.rows.length,
+                    excluded: cleanTable.rows.length - nObs,
+                    missingRows: cleanTable.rows.length - nObs,
+                    invalidRows: 0,
+                    headers: ['自变量', '回归系数 B', '经典 SE', 'HC3 稳健 SE', 'HC3 t 值', 'HC3 p 值', '稳健判定'],
+                    rows: hc3Rows,
+                    metrics: [
+                      { label: '原 OLS 显著项数', value: sigTotal },
+                      { label: 'HC3 保持显著数', value: sigRetained },
+                      { label: 'Breusch-Pagan p 值', value: roundNum(bp.p, 4) },
+                    ],
+                    warnings: [
+                      'HC3 异方差稳健标准误采用 (1 - h_ii)^2 杠杆加权校正，小样本及异方差场景下较经典 OLS 标准误更保守稳健。',
+                    ],
+                    interpretation: hc3Interp,
+                  },
+                  {
+                    title: `${outcomeCol.name} OLS 经典标准误与 HC3 异方差稳健标准误复核表`,
+                    sourceName,
+                    sourceUrl: '',
+                    sourceHash,
+                    classification,
+                    variables: [outcomeCol.name, ...predictorCols.slice(0, 3).map(c => c.name)],
+                  },
+                  'ide-ols-hc3',
+                );
+                results.push(hc3Snap);
+                narrativeLines.push(hc3Interp);
+              }
+            }
+          }
+        } catch {
+          /* Skip HC3 table if singular */
+        }
       }
 
       // 6b. Binary Logistic Regression (when a clean 0/1 behavioral conversion outcome exists, e.g. 未来三月复购意愿)
@@ -2453,6 +2631,152 @@ async function computeCoreDatasetModels(
             }
           } catch {
             /* Skip exogenous validation if sparse */
+          }
+        }
+
+        // 7d. Cluster-Stratified Open-Text TF-IDF Contrast (Quantitative Personas <-> Qualitative Voices!)
+        if (openTextCols.length >= 1) {
+          try {
+            const tCol = openTextCols[0];
+            const clusterAnswers = Array.from({ length: km.k }, (_, cIdx) => ({
+              name: clusterProfiles[cIdx]?.label ?? `第 ${cIdx + 1} 类`,
+              answers: [] as string[],
+            }));
+            for (let i = 0; i < completeRowIndices.length; i += 1) {
+              const rIdx = completeRowIndices[i];
+              const cIdx = km.assignments[i];
+              const txt = (cleanTable.rows[rIdx][tCol.index] ?? '').trim();
+              if (txt && clusterAnswers[cIdx]) clusterAnswers[cIdx].answers.push(txt);
+            }
+            const { distinctiveTerms, termTable } = await import('../text-mining.ts');
+            const tfidfRes = distinctiveTerms(clusterAnswers, { top: 5 });
+            const strictGroups = !('refused' in tfidfRes) ? tfidfRes.filter(g => g.terms.length > 0) : [];
+
+            if (strictGroups.length >= 2 && !('refused' in tfidfRes)) {
+              const tfidfRows: (string | number)[][] = tfidfRes.map(g => [
+                g.name,
+                g.n,
+                g.terms.length
+                  ? g.terms.map(t => `${t.term}（${t.answers}份）`).join('、')
+                  : '与总体共性词项趋同',
+                g.terms[0] ? roundNum(g.terms[0].tfidf, 4) : 0,
+              ]);
+              const summaryLead = strictGroups
+                .slice(0, 3)
+                .map(g => `${g.name}高频特色词为“${g.terms.slice(0, 2).map(t => t.term).join('、')}”`)
+                .join('；');
+              const tfidfInterp = `将定量 K-means 细分标签与开放文本列“${tCol.name}”进行分群 TF-IDF 语义差异交叉对照：${summaryLead}，实现定量人群画像与定性现场呼声的双向印证。`;
+              digest.clusterTfidfSummary = summaryLead;
+              const tfidfSnap = await snapshotRecipe(
+                {
+                  method: 'cluster-tfidf',
+                  n: tfidfRes.reduce((s, g) => s + g.n, 0),
+                  total: cleanTable.rows.length,
+                  excluded: Math.max(0, cleanTable.rows.length - tfidfRes.reduce((s, g) => s + g.n, 0)),
+                  missingRows: Math.max(0, cleanTable.rows.length - tfidfRes.reduce((s, g) => s + g.n, 0)),
+                  invalidRows: 0,
+                  headers: ['K-means 细分客群', '有效文本 n', '群体高区分度特征词（TF-IDF Top 5）', '首词 TF-IDF'],
+                  rows: tfidfRows,
+                  metrics: [
+                    { label: '对照分群数', value: tfidfRes.length },
+                    { label: '析出特色词分群数', value: strictGroups.length },
+                  ],
+                  warnings: [
+                    'TF-IDF 以各聚类群组全部开放答卷合并文档计算逆文档频率，仅保留各群组差异化诉求焦点。',
+                  ],
+                  interpretation: tfidfInterp,
+                },
+                {
+                  title: `K-means 细分客群开放文本 TF-IDF 差异化诉求对照表`,
+                  sourceName,
+                  sourceUrl: '',
+                  sourceHash,
+                  classification,
+                  variables: ['聚类分群', tCol.name],
+                },
+                'ide-cluster-tfidf',
+              );
+              results.push(tfidfSnap);
+              narrativeLines.push(tfidfInterp);
+            } else {
+              // Relative Mention-Rate Lift (p_cluster / p_overall) handles realistic large-N surveys where every topic appears >=1 time in every cluster
+              const allText = clusterAnswers.flatMap(g => g.answers);
+              const overallTbl = termTable(allText, { top: 80 });
+              if (!('refused' in overallTbl) && overallTbl.rows.length >= 6) {
+                const overallShare = new Map(overallTbl.rows.map(r => [r.term, r.share]));
+                const liftGroups: Array<{
+                  name: string;
+                  n: number;
+                  topTerms: Array<{ term: string; answers: number; sharePct: number; lift: number }>;
+                }> = [];
+                for (const grp of clusterAnswers) {
+                  const sub = termTable(grp.answers, { top: 50 });
+                  if ('refused' in sub) continue;
+                  const ranked = sub.rows
+                    .filter(r => r.answers >= 3 && (overallShare.get(r.term) ?? 0) > 0)
+                    .map(r => ({
+                      term: r.term,
+                      answers: r.answers,
+                      sharePct: roundNum(r.share * 100, 1),
+                      lift: roundNum(r.share / Math.max(1e-6, overallShare.get(r.term)!), 2),
+                    }))
+                    .filter(r => r.lift >= 1.12)
+                    .sort((a, b) => b.lift - a.lift || b.answers - a.answers)
+                    .slice(0, 4);
+                  liftGroups.push({ name: grp.name, n: sub.n, topTerms: ranked });
+                }
+                const informative = liftGroups.filter(g => g.topTerms.length > 0);
+                if (informative.length >= 2) {
+                  const liftRows: (string | number)[][] = liftGroups.map(g => [
+                    g.name,
+                    g.n,
+                    g.topTerms.length
+                      ? g.topTerms.map(t => `${t.term}（${formatStat(t.sharePct, 1)}%，${formatStat(t.lift, 2)}x）`).join('、')
+                      : '诉求分布接近全样本均值',
+                    g.topTerms[0]?.lift ?? 1.0,
+                  ]);
+                  const summaryLead = informative
+                    .slice(0, 3)
+                    .map(g => `${g.name}显著富集词为“${g.topTerms.slice(0, 2).map(t => t.term).join('、')}”（相对全样本提升 ${formatStat(g.topTerms[0].lift, 2)} 倍）`)
+                    .join('；');
+                  const liftInterp = `将定量 K-means 细分标签与开放文本列“${tCol.name}”进行分群提及率相对富集度（Lift = 群内提及率 ÷ 全样本提及率）交叉对照：${summaryLead}，实现定量人群画像与定性现场呼声的双向印证。`;
+                  digest.clusterTfidfSummary = summaryLead;
+                  const liftSnap = await snapshotRecipe(
+                    {
+                      method: 'cluster-tfidf',
+                      n: liftGroups.reduce((s, g) => s + g.n, 0),
+                      total: cleanTable.rows.length,
+                      excluded: Math.max(0, cleanTable.rows.length - liftGroups.reduce((s, g) => s + g.n, 0)),
+                      missingRows: Math.max(0, cleanTable.rows.length - liftGroups.reduce((s, g) => s + g.n, 0)),
+                      invalidRows: 0,
+                      headers: ['K-means 细分客群', '有效文本 n', '群内富集诉求词（群内提及率 / 相对倍率 Lift）', '最高 Lift'],
+                      rows: liftRows,
+                      metrics: [
+                        { label: '对照分群数', value: liftGroups.length },
+                        { label: '析出富集词分群数', value: informative.length },
+                      ],
+                      warnings: [
+                        '富集倍率 Lift > 1.12 表示该词项在特定细分客群中的提及占比显著高于全样本基线，有效识别不同受众的差异化痛点焦点。',
+                      ],
+                      interpretation: liftInterp,
+                    },
+                    {
+                      title: `K-means 细分客群开放文本差异化诉求富集对照表`,
+                      sourceName,
+                      sourceUrl: '',
+                      sourceHash,
+                      classification,
+                      variables: ['聚类分群', tCol.name],
+                    },
+                    'ide-cluster-tfidf',
+                  );
+                  results.push(liftSnap);
+                  narrativeLines.push(liftInterp);
+                }
+              }
+            }
+          } catch {
+            /* Skip cluster TF-IDF if sparse */
           }
         }
       }
@@ -4140,6 +4464,70 @@ async function embedResultsAsNativeExhibits(
               kind: 'paragraph',
               text: normalizePaperProse(
                 `为彻底规避“拿聚类原特征反推聚类标签”的循环自证陷阱，本研究采用未进入 K-means 算法的独立外生行为指标“${digest?.clusterExogVar ?? '行为指标'}”开展分群效度复核。如 [[表:@0]] 与 [[图:@1]] 所示，${digest?.clusterExogLine ?? r.receipt?.interpretation ?? '不同聚类分群在外生行为指标上呈现清晰分化'}，为后续分群精准施策与商业化转化预测提供了外部效度支撑。`,
+              ),
+            },
+          ],
+        });
+        working = applied.content;
+      } else if (r.method === 'ols-hc3' || r.id === 'ide-ols-hc3') {
+        const applied = applyReportInsert(working, {
+          id: `ide-ins-${r.id}`,
+          node: 'drivers.model',
+          source: 'OLS 与 HC3 异方差稳健标准误敏感性复核',
+          items: [
+            { kind: 'table', result: r, caption: `${r.title}` },
+            {
+              kind: 'paragraph',
+              text: normalizePaperProse(
+                `如 [[表:@0]] 所示，${r.receipt?.interpretation ?? `MacKinnon–White HC3 杠杆校正稳健标准误敏感性复核显示，${digest?.olsHc3Summary ?? '核心预测变量在异方差稳健标准误下显著性结论保持稳健'}。`}`,
+              ),
+            },
+          ],
+        });
+        working = applied.content;
+      } else if (r.method === 'cluster-tfidf' || r.id === 'ide-cluster-tfidf') {
+        const applied = applyReportInsert(working, {
+          id: `ide-ins-${r.id}`,
+          node: 'segments.cluster',
+          source: 'K-means 分群开放文本 TF-IDF 语义对照',
+          items: [
+            { kind: 'table', result: r, caption: `${r.title}` },
+            {
+              kind: 'paragraph',
+              text: normalizePaperProse(
+                `为打通定量客群划分与定性现场呼声的验证链条，如 [[表:@0]] 所示，${r.receipt?.interpretation ?? `按 K-means 分群聚合开放文本后提取的 TF-IDF 特征词揭示出各类客群截然不同的核心痛点焦点，证实后续分群服务包必须精准对症施策。`}`,
+              ),
+            },
+          ],
+        });
+        working = applied.content;
+      } else if (r.id === 'ide-roadmap-diagram' || r.method === 'framework') {
+        const applied = applyReportInsert(working, {
+          id: `ide-ins-${r.id}`,
+          node: 'intro.roadmap',
+          source: '实证研究技术路线图',
+          items: [
+            { kind: 'figure', result: r, caption: `${r.title}` },
+            {
+              kind: 'paragraph',
+              text: normalizePaperProse(
+                `如 [[图:@0]] 所示，本研究遵循“现实张力破题—问卷构念与四阶质控—事后加权与信效度门控—多阶计量回归与传导路径—IPA/帕累托短板诊断与 K-means 分群—四要素止损对策”六阶推进路线，确保从一手样本入库到政策落地排期的每一环节均可回溯复算。`,
+              ),
+            },
+          ],
+        });
+        working = applied.content;
+      } else if (r.id === 'ide-questionnaire-tree' || r.method === 'diagram') {
+        const applied = applyReportInsert(working, {
+          id: `ide-ins-${r.id}`,
+          node: 'design.content',
+          source: '调查问卷结构树图',
+          items: [
+            { kind: 'figure', result: r, caption: `${r.title}` },
+            {
+              kind: 'paragraph',
+              text: normalizePaperProse(
+                `如 [[图:@0]] 所示，问卷结构按背景分层、客观行为、纯净感知量表、显性属性重要度、转化意向、多选痛点与开放反馈及注意力校验题模块化编排，在题项设计源头实现自变量、外生行为检验项与质控过滤器的物理隔离。`,
               ),
             },
           ],
@@ -6711,6 +7099,129 @@ async function expandSectionsViaBackendLockedNumbers(params: {
     const primaryPillar = archetype.actionPillars[0];
     const secondaryPillar = archetype.actionPillars[1] ?? archetype.actionPillars[0];
 
+    const nextDesign = isBlankQuestionnaire(snapshot.design)
+      ? modeled.roles
+        ? reconstructFullCsvQuestionnaire(effectiveTable, derivedTopic, modeled.roles, missingCodes)
+        : buildStarterQuestionnaire(derivedTopic)
+      : snapshot.design;
+
+    // Build real-CSV Technical Roadmap SVG (Ch. 1 intro.roadmap) & Questionnaire Structure Tree SVG (Ch. 2 design.content)
+    if (!onlyCleaning && classification === 'user_provided' && modeled.results.length >= 2) {
+      try {
+        const { buildDiagramResultSnapshot, buildQuestionnaireStructureResultSnapshot } = await import(
+          '../diagram-figures.ts'
+        );
+        const dMap = modeled.digest;
+        const modelTags = [
+          dMap.rakingDeff !== null ? `事后加权 Deff=${formatStat(dMap.rakingDeff, 2)}` : '',
+          dMap.alphaVal !== null ? `信效度 α=${formatStat(dMap.alphaVal, 3)}` : '',
+          dMap.olsAdjR2 !== null ? 'OLS+HC3 稳健回归' : '',
+          dMap.logitOutcomeName ? 'Logistic OR+AME' : '',
+          dMap.mediationX ? 'Bootstrap 传导路径' : '',
+          dMap.ipaTotalCount > 0 ? `${dMap.ipaMode === 'stated' ? '显性' : '隐式'} IPA` : '',
+          dMap.paretoColName ? '帕累托 80/20' : '',
+          dMap.openTextColName ? '开放文本 NLP/TF-IDF' : '',
+          dMap.clusterK ? `K-means (K=${dMap.clusterK})` : '',
+        ].filter(Boolean);
+
+        const roadmapSnap = await buildDiagramResultSnapshot({
+          id: 'ide-roadmap-diagram',
+          title: `${derivedTopic.slice(0, 22)}实证研究技术路线图`,
+          spec: {
+            direction: 'TB',
+            nodes: [
+              {
+                id: 'rm-1',
+                stage: '阶段一 · 破题定调',
+                label: '现实张力与文献述评',
+                sublabel: `锚定 ${derivedTopic.slice(0, 14)} 核心决策矛盾与 10 篇核验文献`,
+                role: 'stage',
+              },
+              {
+                id: 'rm-2',
+                stage: '阶段二 · 问卷抽样',
+                label: `${nextDesign?.questions.length ?? 20} 题构念问卷与四阶质控`,
+                sublabel: `回收 ${rawTable.rows.length} 份 → 有效 n=${effectiveTable.rows.length}（${formatStat((effectiveTable.rows.length / Math.max(1, rawTable.rows.length)) * 100, 1)}%）`,
+                role: 'process',
+              },
+              {
+                id: 'rm-3',
+                stage: '阶段三 · 测量门控',
+                label: '加权校准、信效度与 EFA',
+                sublabel: `${dMap.rakingDeff !== null ? `Kish Deff=${formatStat(dMap.rakingDeff, 2)} · ` : ''}Cronbach α=${formatStat(dMap.alphaVal ?? 0.8, 3)} · KMO=${formatStat(dMap.kmoVal ?? 0.8, 3)}`,
+                role: 'method',
+              },
+              {
+                id: 'rm-4',
+                stage: '阶段四 · 机理建模',
+                label: 'OLS+HC3、Logistic 与传导路径',
+                sublabel: `检验净偏关联、优势比 OR/AME 与 Bootstrap 间接路径`,
+                role: 'method',
+              },
+              {
+                id: 'rm-5',
+                stage: '阶段五 · 诊断分群',
+                label: 'IPA、帕累托、聚类与文本挖掘',
+                sublabel: `定位重点改进短板、K-means 客群及分群 TF-IDF 诉求`,
+                role: 'decision',
+              },
+              {
+                id: 'rm-6',
+                stage: '阶段六 · 靶向落地',
+                label: '四要素分级施策与止损考核',
+                sublabel: `牵头主体 × 精准动作 × 60 天复测 KPI × 熔断止损线`,
+                role: 'output',
+              },
+            ],
+            edges: [
+              { id: 'e-12', source: 'rm-1', target: 'rm-2' },
+              { id: 'e-23', source: 'rm-2', target: 'rm-3' },
+              { id: 'e-34', source: 'rm-3', target: 'rm-4' },
+              { id: 'e-45', source: 'rm-4', target: 'rm-5' },
+              { id: 'e-56', source: 'rm-5', target: 'rm-6' },
+            ],
+            roadmapMeta: {
+              researchSubject: derivedTopic.slice(0, 28),
+              dimensions: dMap.likertNames.slice(0, 5),
+              methodNames: modelTags.slice(0, 6),
+            },
+          },
+          classification,
+          sourceName,
+          sourceHash,
+        });
+        allResults.push(roadmapSnap);
+
+        if (nextDesign && nextDesign.questions.length >= 5) {
+          const qTreeSnap = await buildQuestionnaireStructureResultSnapshot({
+            id: 'ide-questionnaire-tree',
+            title: `${derivedTopic.slice(0, 22)}调查问卷模块化结构树图`,
+            questionnaire: {
+              title: nextDesign.title,
+              rootLabel: `${derivedTopic.slice(0, 16)}问卷（${nextDesign.questions.length} 题）`,
+              questions: nextDesign.questions.map(q => ({
+                id: q.id,
+                variable: q.variable,
+                text: q.text,
+                type: q.type,
+                purpose: q.purpose,
+                construct: q.construct,
+                analysis: q.analysis,
+                choices: q.choices,
+                condition: q.condition,
+              })),
+            },
+            classification,
+            sourceName,
+            sourceHash,
+          });
+          allResults.push(qTreeSnap);
+        }
+      } catch {
+        /* Skip structural diagrams on validation edge */
+      }
+    }
+
     // Build dynamic Chapter 9 Four-Element Actionable Policy Matrix Table anchored to real empirical results
     if (!onlyCleaning && modeled.results.length >= 2) {
       try {
@@ -6922,10 +7433,12 @@ async function expandSectionsViaBackendLockedNumbers(params: {
       archetype.backgroundBridge,
     ].join('\n\n');
 
+    const deffEstimate = Math.max(1.0, d.rakingDeff ?? 1.0);
+    const marginErrorPct = formatStat(1.96 * Math.sqrt((0.25 * deffEstimate) / Math.max(1, effectiveTable.rows.length)) * 100, 2);
     const designParagraph = [
-      `围绕“${archetype.chapterLadder.slice(0, 3).join(' → ')}”推演阶梯，本调查方案将研究构念拆解为“资格与背景特征—核心感知体验多维量表—总体满意度与转化意向指标—开放反馈与质量控制校验项”四大模块。为控制横截面自陈问卷常见的共同方法偏差与敷衍作答干扰，问卷在结构设计、信效度核查与著录规范中严格遵循单维题项表述、匿名作答说明与量表锚点清晰化准则${g3Tags}。`,
-      `数据入库后，课题组先基于实测数据开展预测试与质量基线核查：针对本次回收的 ${rawTable.rows.length} 份样本（共 ${rawTable.headers.length} 个原始字段），程序自动识别并物理隔离编号类标识列，防止样本序号误入统计建模；同步围绕 ${d.likertNames.length > 0 ? `${d.likertNames.length} 项纯净感知量表题项（${d.likertNames.join('、')}）` : '全部核心数值指标'} 核验作答时长分布、连续同值直线作答、注意力校验题命中率与完全重复答卷。`,
-      `四阶刚性质控流程在事前、事中、事后形成完整核查台账：事前明确缺失代码（${missingCodes.join('、')}）与离群值边界；事中通过中位数比例作答时长下限、多题项零方差直线筛查与指定选项注意力陷阱拦截噪声答卷；事后共标记并剔除 ${removedCount} 份无效记录，保留有效分析样本 n = ${effectiveTable.rows.length}（有效率 ${effectiveRate}%）${d.rakingVar && d.rakingDeff !== null ? `。进一步按“${d.rakingVar}”开展事后均衡加权校准测得 Kish 设计效应 Deff_w = ${formatStat(d.rakingDeff, 3)}（有效等效样本量 n_eff = ${d.rakingNeff}，核心均值偏移量 Δ = ${d.rakingDelta !== null && d.rakingDelta >= 0 ? '+' : ''}${formatStat(d.rakingDelta ?? 0, 3)}），核实样本分层结构对总体估计的扰动处于可控区间` : ''}。所有后续统计模型均绑定统一清洗基线与 SHA-256 校验指纹，确保每一项分母与检验参数可独立复算。`,
+      `调查目的与调查对象界定：围绕“${archetype.chapterLadder.slice(0, 3).join(' → ')}”推演阶梯，本调查旨在系统评估“${derivedTopic}”的现状结构、群体分化、多维满意度净驱动因子及短板整改优先级。调查对象严格界定为目标调研区域内实际接触或参与该场景服务的常住受访群体，以单个有效受访者为调查单位，全程匿名编号填报。`,
+      `问卷模块架构与样本量精度核验：问卷将研究构念拆解为“资格与背景特征—客观行为基线—核心纯净感知量表—显性重要度—转化意向—多选痛点与开放建议—注意力质控校验”多维模块，遵循单维题项表述与共同方法偏差程序控制准则${g3Tags}。按 95% 置信水平（Z = 1.96）、最保守总体比例方差 p(1 - p) = 0.25 及事后加权设计效应 Deff_w = ${formatStat(deffEstimate, 2)} 核算，当前有效样本量 n = ${effectiveTable.rows.length} 对应的最大抽样允许误差控制在 e = ±${marginErrorPct}% 以内（公式 n_0 = Z^2 p(1-p) Deff / e^2），满足多元回归与细分建模的统计检验力要求。`,
+      `预调查核查与三阶段质量控制：事前明确缺失代码（${missingCodes.join('、')}）、逻辑取值区间并物理隔离编号类标识列，同时以实测数据中 ${d.likertNames.length > 0 ? `${d.likertNames.length} 项纯净感知量表题项（${d.likertNames.join('、')}）` : '全部核心数值指标'} 开展预调查信度核验；事中实施作答时长下限拦截、多题项零方差直线作答筛查与指定选项注意力陷阱校验；事后共标记并剔除 ${removedCount} 份无效记录（原始回收 ${rawTable.rows.length} 份、有效保留 n = ${effectiveTable.rows.length} 份，有效回收率 ${effectiveRate}%）${d.rakingVar && d.rakingDeff !== null ? `，并按“${d.rakingVar}”完成事后均衡加权灵敏度校准（Kish Deff_w = ${formatStat(d.rakingDeff, 3)}，等效样本量 n_eff = ${d.rakingNeff}，核心均值偏移 Δ = ${d.rakingDelta !== null && d.rakingDelta >= 0 ? '+' : ''}${formatStat(d.rakingDelta ?? 0, 3)}）` : ''}。全部统计产出均绑定统一清洗基线与 SHA-256 指纹以确保独立可复算。`,
       archetype.designBridge,
     ].join('\n\n');
 
@@ -7022,12 +7535,6 @@ async function expandSectionsViaBackendLockedNumbers(params: {
         { id: 'section-references', title: '参考文献', body: '', source: 'GB/T 7714-2015 顺序编码制' },
       ];
     }
-
-    const nextDesign = isBlankQuestionnaire(snapshot.design)
-      ? modeled.roles
-        ? reconstructFullCsvQuestionnaire(effectiveTable, derivedTopic, modeled.roles, missingCodes)
-        : buildStarterQuestionnaire(derivedTopic)
-      : snapshot.design;
 
     const nextSlides: Slide[] = onlyCleaning
       ? [

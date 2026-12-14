@@ -15,6 +15,7 @@ import { useKnowledge } from '@/components/knowledge/KnowledgeProvider';
 import { useWorkbenchModules } from '@/components/useWorkbenchModules';
 import { WorkbenchNavProvider, type WorkbenchNav } from '@/components/workbench/nav-context';
 import {
+  saveTheme,
   switchTheme,
   ThemeProvider,
   useThemePreference,
@@ -36,6 +37,13 @@ import {
   type IdeAgentStepTrace,
   type IdeSelectionContext,
 } from '@/lib/ide/ide-agent-runner';
+import {
+  DEFAULT_PRISM_CONFIG,
+  loadPrismOpticalConfig,
+  paletteModeOf,
+  savePrismOpticalConfig,
+  type PrismOpticalConfig,
+} from '@/lib/ide/prism-appearance';
 import {
   buildCommandPaletteItems,
   type CommandPaletteItem,
@@ -212,6 +220,31 @@ export default function IdeWorkbenchShell() {
   const { session } = useHostedSession();
   const knowledge = useKnowledge();
   const theme = useThemePreference('light');
+  const [prismConfig, setPrismConfig] = useState<PrismOpticalConfig>(DEFAULT_PRISM_CONFIG);
+  const [focusChatMode, setFocusChatMode] = useState(false);
+
+  useEffect(() => {
+    const loaded = loadPrismOpticalConfig(theme);
+    setPrismConfig(loaded);
+    const targetTheme = paletteModeOf(loaded.palette);
+    if (targetTheme !== theme) {
+      saveTheme(targetTheme);
+    }
+    // Hydrate persisted optical preset once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleChangePrismConfig = useCallback(
+    (next: PrismOpticalConfig) => {
+      setPrismConfig(next);
+      savePrismOpticalConfig(next);
+      const nextTheme = paletteModeOf(next.palette);
+      if (nextTheme !== theme) {
+        saveTheme(nextTheme);
+      }
+    },
+    [theme],
+  );
   const [projectId] = useState<string | null>(() => readProjectIdFromUrl());
   const [requestedStage, setRequestedStage] = useState<ResearchStageId | null>(null);
   const [stageVisit, setStageVisit] = useState(0);
@@ -1654,13 +1687,38 @@ export default function IdeWorkbenchShell() {
     : '课题组本地成员';
 
   const handleToggleTheme = (event: ReactMouseEvent<HTMLButtonElement>) => {
-    switchTheme(theme === 'dark' ? 'light' : 'dark', event);
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    switchTheme(nextTheme, event);
+    const nextPalette = nextTheme === 'dark' ? 'obsidian' : 'alabaster';
+    const nextCfg: PrismOpticalConfig = { ...prismConfig, palette: nextPalette };
+    setPrismConfig(nextCfg);
+    savePrismOpticalConfig(nextCfg);
   };
+
+  const modelsCount = report.quality?.results.length ?? 0;
+  const chartsCount = useMemo(
+    () => report.report.flatMap(s => s.blocks ?? []).filter(b => b.kind === 'chart').length,
+    [report.report],
+  );
+  const tablesCount = useMemo(
+    () => report.report.flatMap(s => s.blocks ?? []).filter(b => b.kind === 'table').length,
+    [report.report],
+  );
+  const refsCount = report.references?.length ?? 0;
 
   return (
     <ThemeProvider value={theme}>
       <WorkbenchNavProvider value={navValue}>
-        <div className={styles.ideRoot} data-theme={theme} data-testid="evix-research-ide">
+        <div
+          className={styles.ideRoot}
+          data-theme={theme}
+          data-prism-palette={prismConfig.palette}
+          data-prism-accent={prismConfig.accent}
+          data-prism-aura={prismConfig.horizonAura ? 'on' : 'off'}
+          data-prism-rim={prismConfig.pointerRim ? 'on' : 'off'}
+          data-prism-glass={prismConfig.smokedGlass ? 'on' : 'off'}
+          data-testid="evix-research-ide"
+        >
           <div className={styles.ideMain}>
             <IdeActivityBar
               leftDockOpen={leftDockOpen}
@@ -1671,6 +1729,12 @@ export default function IdeWorkbenchShell() {
               problemCount={errorCount}
               theme={theme}
               onSelectLeftView={view => {
+                if (focusChatMode) {
+                  setFocusChatMode(false);
+                  setLeftDockOpen(true);
+                  setLeftDockView(view);
+                  return;
+                }
                 if (leftDockOpen && leftDockView === view) {
                   setLeftDockOpen(false);
                 } else {
@@ -1678,23 +1742,35 @@ export default function IdeWorkbenchShell() {
                   setLeftDockView(view);
                 }
               }}
-              onOpenLibrary={() => openPinnedByPath(lastLibraryPathRef.current, { pin: true })}
-              onOpenArtifactShelf={() => openPinnedByPath(IDE_ARTIFACT_SHELF_PATH, { pin: true })}
+              onOpenLibrary={() => {
+                setFocusChatMode(false);
+                openPinnedByPath(lastLibraryPathRef.current, { pin: true });
+              }}
+              onOpenArtifactShelf={() => {
+                setFocusChatMode(false);
+                openPinnedByPath(IDE_ARTIFACT_SHELF_PATH, { pin: true });
+              }}
               onOpenKnowledge={() => knowledge.openSearch()}
-              onOpenAnalysis={() => openPath(VIRTUAL_FILE_PATHS.dataset, { pin: true })}
+              onOpenAnalysis={() => {
+                setFocusChatMode(false);
+                openPath(VIRTUAL_FILE_PATHS.models, { pin: true });
+              }}
               onToggleProblems={() => setProblemsOpen(v => !v)}
-              onToggleDualDock={() => setDualDockOpen(v => !v)}
+              onToggleDualDock={() => {
+                setFocusChatMode(false);
+                setDualDockOpen(v => !v);
+              }}
               onToggleTheme={handleToggleTheme}
-              onOpenServices={() => openSystemTab('services')}
+              onOpenServices={() => {
+                setFocusChatMode(false);
+                openSystemTab('services');
+              }}
             />
 
-            {leftDockOpen && (
-              <aside
-                className={styles.leftDock}
-                style={{ width: leftDockWidth }}
-                aria-label={leftDockView === 'agent' ? '研究助手侧栏' : '项目资源管理器'}
-              >
-                {leftDockView === 'agent' ? (
+            {focusChatMode ? (
+              <main className={styles.ideFocusChatMain} aria-label="专注光学对话模式">
+                <div className={styles.prismHorizonLayer} aria-hidden="true" />
+                <div className={styles.ideFocusChatContainer}>
                   <IdeAgentPane
                     projectTitle={tree.projectTitle}
                     messages={messages}
@@ -1715,14 +1791,14 @@ export default function IdeWorkbenchShell() {
                     }
                     datasetName={dataset?.name ?? null}
                     sampleRowsCount={dataset?.table.rows.length ?? 0}
-                    modelsCount={report.quality?.results.length ?? 0}
-                    chartsCount={
-                      report.report.flatMap(s => s.blocks ?? []).filter(b => b.kind === 'chart').length
-                    }
+                    modelsCount={modelsCount}
+                    chartsCount={chartsCount}
                     juryScore={benchmark.score}
                     lockedSectionCount={lockedSectionIds.size}
                     pendingChangeCount={stagedChange?.changeSet.totalChanged ?? 0}
                     isSignedIn={isSignedIn}
+                    focusChatMode={true}
+                    onToggleFocusChat={() => setFocusChatMode(false)}
                     onSendMessage={(p, atts) => {
                       void handleSendMessage(p, atts);
                     }}
@@ -1732,13 +1808,26 @@ export default function IdeWorkbenchShell() {
                       setMessages([]);
                       setStagedChange(null);
                     }}
-                    onOpenProjects={() => openSystemTab('projects')}
-                    onOpenLibrary={() => openPinnedByPath(IDE_LIBRARY_PATHS.cases, { pin: true })}
-                    onReviewChangeSet={handleReviewChangeSet}
-                    onAcceptAllChangeSet={handleAcceptAllChangeSet}
-                    onOpenSpillRef={(ref: IdeSpillDescriptor) =>
-                      openSpillViewerTab(ref.uri, ref.title, ref.totalRows)
-                    }
+                    onOpenProjects={() => {
+                      setFocusChatMode(false);
+                      openSystemTab('projects');
+                    }}
+                    onOpenLibrary={() => {
+                      setFocusChatMode(false);
+                      openPinnedByPath(IDE_LIBRARY_PATHS.cases, { pin: true });
+                    }}
+                    onReviewChangeSet={(messageId, focusPath) => {
+                      setFocusChatMode(false);
+                      handleReviewChangeSet(messageId, focusPath);
+                    }}
+                    onAcceptAllChangeSet={messageId => {
+                      setFocusChatMode(false);
+                      handleAcceptAllChangeSet(messageId);
+                    }}
+                    onOpenSpillRef={(ref: IdeSpillDescriptor) => {
+                      setFocusChatMode(false);
+                      openSpillViewerTab(ref.uri, ref.title, ref.totalRows);
+                    }}
                     onConfirmBriefContract={handleConfirmBriefContract}
                     onFallbackBriefToQa={handleFallbackBriefToQa}
                     onDeepExpandUnlocks={handleDeepExpandReport}
@@ -1746,7 +1835,69 @@ export default function IdeWorkbenchShell() {
                     onToggleExecutionMode={nextMode => setExecutionModeOverride(nextMode)}
                     draftSeed={composerDraftSeed}
                   />
-                ) : (
+                </div>
+              </main>
+            ) : (
+              <>
+                {leftDockOpen && (
+                  <aside
+                    className={styles.leftDock}
+                    style={{ width: leftDockWidth }}
+                    aria-label={leftDockView === 'agent' ? '研究助手侧栏' : '项目资源管理器'}
+                  >
+                    {leftDockView === 'agent' ? (
+                      <IdeAgentPane
+                        projectTitle={tree.projectTitle}
+                        messages={messages}
+                        running={running}
+                        liveStep={liveStep}
+                        liveSteps={liveSteps}
+                        runStartedAt={runStartedAt}
+                        nodes={tree.files}
+                        reportSections={report.report}
+                        composerRef={composerRef}
+                        attachments={composerAttachments}
+                        onAttachmentsChange={setComposerAttachments}
+                        activeTabTitle={activeFocusedTab?.name ?? null}
+                        activeSectionTitle={
+                          activeFocusedTab?.anchor
+                            ? report.report.find(s => s.id === activeFocusedTab.anchor)?.title ?? null
+                            : null
+                        }
+                        datasetName={dataset?.name ?? null}
+                        sampleRowsCount={dataset?.table.rows.length ?? 0}
+                        modelsCount={modelsCount}
+                        chartsCount={chartsCount}
+                        juryScore={benchmark.score}
+                        lockedSectionCount={lockedSectionIds.size}
+                        pendingChangeCount={stagedChange?.changeSet.totalChanged ?? 0}
+                        isSignedIn={isSignedIn}
+                        focusChatMode={false}
+                        onToggleFocusChat={() => setFocusChatMode(true)}
+                        onSendMessage={(p, atts) => {
+                          void handleSendMessage(p, atts);
+                        }}
+                        onStopRun={() => abortRunRef.current?.abort()}
+                        onNewThread={() => {
+                          abortRunRef.current?.abort();
+                          setMessages([]);
+                          setStagedChange(null);
+                        }}
+                        onOpenProjects={() => openSystemTab('projects')}
+                        onOpenLibrary={() => openPinnedByPath(IDE_LIBRARY_PATHS.cases, { pin: true })}
+                        onReviewChangeSet={handleReviewChangeSet}
+                        onAcceptAllChangeSet={handleAcceptAllChangeSet}
+                        onOpenSpillRef={(ref: IdeSpillDescriptor) =>
+                          openSpillViewerTab(ref.uri, ref.title, ref.totalRows)
+                        }
+                        onConfirmBriefContract={handleConfirmBriefContract}
+                        onFallbackBriefToQa={handleFallbackBriefToQa}
+                        onDeepExpandUnlocks={handleDeepExpandReport}
+                        executionMode={composerExecutionMode}
+                        onToggleExecutionMode={nextMode => setExecutionModeOverride(nextMode)}
+                        draftSeed={composerDraftSeed}
+                      />
+                    ) : (
                   <IdeExplorerPane
                     tree={tree}
                     activePath={activePrimaryPath}
@@ -1917,6 +2068,8 @@ export default function IdeWorkbenchShell() {
                 />
               </aside>
             )}
+              </>
+            )}
           </div>
 
           <IdeStatusBar
@@ -1930,6 +2083,17 @@ export default function IdeWorkbenchShell() {
             mainChars={mainChars}
             estimatedPages={estimatedPages}
             pageLimit={MAIN_PAGE_LIMIT}
+            modelsCount={modelsCount}
+            chartsCount={chartsCount}
+            tablesCount={tablesCount}
+            refsCount={refsCount}
+            running={running}
+            prismConfig={prismConfig}
+            onChangePrismConfig={handleChangePrismConfig}
+            onOpenModels={() => {
+              setFocusChatMode(false);
+              openPath(VIRTUAL_FILE_PATHS.models, { pin: true });
+            }}
             exportingLabel={exportingLabel}
             onMountOrSyncLocalFolder={() => {
               if (mountedFolderName) {
