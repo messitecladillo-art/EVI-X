@@ -24,7 +24,7 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@evix/shared"],
   productionBrowserSourceMaps: false,
   poweredByHeader: false,
-  experimental: { proxyTimeout: 120_000 },
+  experimental: { proxyTimeout: 240_000 },
   devIndicators: { position: "bottom-right" },
   async headers() {
     return [

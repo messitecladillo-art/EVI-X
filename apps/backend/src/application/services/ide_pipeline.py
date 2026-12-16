@@ -2630,6 +2630,8 @@ async def expand_ide_report_sections(
     }
     sem = asyncio.Semaphore(4)
 
+    last_error_code: list[str] = []
+
     async def _expand_one(sid: str, stitle: str, sbody: str) -> dict[str, str] | None:
         prompt_text = _build_locked_section_expansion_prompt(
             topic=clean_topic,
@@ -2640,7 +2642,10 @@ async def expand_ide_report_sections(
         async with sem:
             try:
                 raw_out = await generator.complete(config, api_key, prompt_text, 65_536, timeout=35)
-            except Exception:
+            except Exception as exc:
+                err_code = str(getattr(exc, "code", "") or "")
+                if err_code:
+                    last_error_code.append(err_code)
                 return None
         checked = _validate_expanded_section_prose(
             sbody,
@@ -2653,6 +2658,16 @@ async def expand_ide_report_sections(
 
     raw_results = await asyncio.gather(*(_expand_one(sid, stitle, sbody) for sid, stitle, sbody in validated_sections))
     expanded_items = [item for item in raw_results if item is not None]
+    if not expanded_items and "insufficient_balance" in last_error_code:
+        return {
+            "engine": f"{provider}:{model}",
+            "expandedCount": 0,
+            "expanded": [],
+            "errorCode": "insufficient_balance",
+            "summary": _clean_outbound(
+                f"云端模型接口（{provider}:{model}）余额不足（HTTP 402），已暂停云端扩写并无损保留本地实证章节。"
+            ),
+        }
     return {
         "engine": f"{provider}:{model}",
         "expandedCount": len(expanded_items),
@@ -2855,7 +2870,11 @@ async def execute_ide_selection_action(
 
     try:
         raw_out = await generator.complete(config, api_key, prompt_text, 65_536, timeout=35)
-    except Exception:
+    except Exception as exc:
+        if getattr(exc, "code", None) == "insufficient_balance":
+            out = _fallback(f"云端模型接口（{provider}:{model}）余额不足（HTTP 402），已回退本地确定性划词工具。")
+            out["errorCode"] = "insufficient_balance"
+            return out
         return _fallback("云端精修服务暂时不可用，已回退本地确定性划词工具。")
 
     engine_label = f"{provider}:{model}"

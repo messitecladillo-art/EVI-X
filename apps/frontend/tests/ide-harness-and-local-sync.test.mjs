@@ -381,7 +381,7 @@ test('ide-agent-runner: local Harness v2 archives full variable & regression spi
     );
     assert.equal(getSpillDescriptor('spill://sha256-1122334455667788')?.totalRows, 42);
     assert.ok(streamedRes.assistantSummary.includes('云端单轮条件编排已完成全部稳健性核验'));
-    const actionSec = streamedRes.candidate?.report.report.find(s => s.title.includes('发现与行动建议'));
+    const actionSec = streamedRes.candidate?.report.report.find(s => /发现与行动建议|对策与研究边界/u.test(s.title));
     assert.ok(actionSec?.body.includes('线下引导专席'));
 
     // 3. Seamless fallback when /api/ide/harness-stream returns 401

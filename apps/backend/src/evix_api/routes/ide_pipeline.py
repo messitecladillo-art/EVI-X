@@ -1,4 +1,4 @@
-"""HTTP routes for the IDE multi-step file pipeline planner, Harness v2 SSE stream, and spill slice reader."""
+"""HTTP routes for the IDE multi-step file pipeline planner, Harness v2 SSE stream, spill slice reader, and Deep Author v1."""
 from __future__ import annotations
 
 import asyncio
@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
+from application.services.deep_report_author import run_deep_report_authoring
 from application.services.ide_pipeline import (
     _clean_outbound,
     build_ide_pipeline_plan,
@@ -42,6 +43,17 @@ IDE_EXPAND_LIMIT = 131_072
 IDE_SELECTION_REQUIRED = ("action", "sectionTitle", "selectedText")
 IDE_SELECTION_OPTIONAL = ("topic", "userInstruction", "lockedStatsSummary")
 IDE_SELECTION_LIMIT = 65_536
+
+IDE_DEEP_AUTHOR_REQUIRED = ("topic", "sections")
+IDE_DEEP_AUTHOR_OPTIONAL = (
+    "lockedStatsSummary",
+    "results",
+    "findings",
+    "references",
+    "openTextQuotes",
+    "sampleInfo",
+)
+IDE_DEEP_AUTHOR_LIMIT = 1_500_000
 
 _SAFE_SSE_EVENT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
@@ -267,6 +279,35 @@ def register_ide_pipeline(app, *, auth, db, owned_project, settings=None, genera
             topic=data.get("topic", ""),
             user_instruction=data.get("userInstruction", ""),
             locked_stats_summary=data.get("lockedStatsSummary", ""),
+        )
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return payload
+
+    @app.post("/api/ide/deep-author-report")
+    async def deep_author_ide_report(
+        request: Request,
+        response: Response,
+        user=Depends(auth),
+    ):
+        _ = user
+        data = await body(
+            request,
+            IDE_DEEP_AUTHOR_REQUIRED,
+            IDE_DEEP_AUTHOR_OPTIONAL,
+            limit=IDE_DEEP_AUTHOR_LIMIT,
+        )
+        payload = await run_deep_report_authoring(
+            settings=settings,
+            generator=generator,
+            topic=data.get("topic"),
+            locked_stats_summary=data.get("lockedStatsSummary", ""),
+            sections=data.get("sections"),
+            results=data.get("results"),
+            findings=data.get("findings"),
+            references=data.get("references"),
+            open_text_quotes=data.get("openTextQuotes"),
+            sample_info=data.get("sampleInfo"),
         )
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"

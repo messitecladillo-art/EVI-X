@@ -37,6 +37,7 @@ PROVIDER_FAILURE_MESSAGES: dict[str, str] = {
     "provider_timeout": "模型服务连接或响应超时，本次结果尚未确认，请稍后核查状态后再试。",
     "rate_limited": "当前模型服务请求过于频繁，请稍候片刻再试。",
     "authentication_failed": "模型服务凭据校验未通过，请在服务设置中核对密钥配置。",
+    "insufficient_balance": "云端模型服务账户余额不足，请先充值或在服务设置中切换其他有效密钥后再试。",
     "redirect_blocked": "模型服务地址发生了未授权跳转，已出于安全原因拦截本次请求。",
     "provider_rejected": "模型服务未接受本次请求，请核对服务地址与模型名称设置。",
     "input_too_large": "单次提交的内容篇幅超出上限，请精简上下文或分段处理后再试。",
@@ -48,6 +49,7 @@ PROVIDER_FAILURE_MESSAGES: dict[str, str] = {
 }
 _PROVIDER_REJECTED_UNKNOWN_MESSAGE = "上游模型服务暂时异常，本次处理状态尚未确认，请稍后核查后再试。"
 _PROVIDER_STATUS_MAP: dict[str, int] = {
+    "insufficient_balance": 402,
     "rate_limited": 429,
     "provider_timeout": 504,
     "input_too_large": 422,
@@ -340,6 +342,8 @@ class ChatCompletionClient:
                     raise _provider_failure("redirect_blocked")
                 if response.status_code in (401, 403):
                     raise _provider_failure("authentication_failed")
+                if response.status_code == 402:
+                    raise _provider_failure("insufficient_balance")
                 if response.status_code == 429:
                     raise _provider_failure("rate_limited")
                 if not 200 <= response.status_code < 300:
@@ -440,6 +444,8 @@ class ChatCompletionClient:
                     raise _provider_failure("redirect_blocked")
                 if response.status_code in (401, 403):
                     raise _provider_failure("authentication_failed")
+                if response.status_code == 402:
+                    raise _provider_failure("insufficient_balance")
                 if response.status_code == 429:
                     raise _provider_failure("rate_limited")
                 if not 200 <= response.status_code < 300:
