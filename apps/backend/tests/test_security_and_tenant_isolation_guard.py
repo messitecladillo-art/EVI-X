@@ -36,6 +36,7 @@ CONTROLLED_NON_SESSION_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/reports/wordcloud"),
         ("POST", "/api/reports/cover-assemble"),
         ("POST", "/api/reports/preflight-audit"),
+        ("POST", "/api/reports/heavy-empirical-pack"),
     }
 )
 # /api/session binds session_user(required=False) to inspect current login state safely.

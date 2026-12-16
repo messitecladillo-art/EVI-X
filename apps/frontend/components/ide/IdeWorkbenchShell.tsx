@@ -45,6 +45,7 @@ import {
   paletteModeOf,
   savePrismOpticalConfig,
   type PrismDockTabId,
+  type PrismEffortLevel,
   type PrismOpticalConfig,
 } from '@/lib/ide/prism-appearance';
 import {
@@ -1092,6 +1093,7 @@ export default function IdeWorkbenchShell() {
         bypassBriefCard?: boolean;
         appendUserMessage?: boolean;
         mode?: 'fast-rich' | 'deep-llm';
+        effortLevel?: PrismEffortLevel;
         archetypeId?: string;
         customTitle?: string;
         selectionContext?: IdeSelectionContext;
@@ -1177,6 +1179,7 @@ export default function IdeWorkbenchShell() {
 
       try {
         const effectiveMode = extraOptions?.mode ?? composerExecutionMode;
+        const effectiveEffort = extraOptions?.effortLevel ?? prismConfig.effortLevel;
         const result = await runIdeAgentWorkflow({
           prompt,
           snapshot: currentSnapshot,
@@ -1187,6 +1190,7 @@ export default function IdeWorkbenchShell() {
           isSignedIn,
           csrfToken,
           mode: effectiveMode,
+          effortLevel: effectiveEffort,
           lockedSectionIds,
           archetypeId: extraOptions?.archetypeId,
           customTitle: extraOptions?.customTitle,
@@ -1254,7 +1258,7 @@ export default function IdeWorkbenchShell() {
         abortRunRef.current = null;
       }
     },
-    [currentSnapshot, projectId, isSignedIn, csrfToken, lockedSectionIds, composerExecutionMode],
+    [currentSnapshot, projectId, isSignedIn, csrfToken, lockedSectionIds, composerExecutionMode, prismConfig.effortLevel],
   );
 
   const handleConfirmBriefContract = useCallback(

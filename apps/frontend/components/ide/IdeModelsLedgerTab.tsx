@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import type { EditorContent } from '@/lib/editor-model';
+import { currentSectionIllustration, sectionIllustrationDataUrl } from '@/lib/page-art-schema';
 import type { ResultSnapshot } from '@/lib/research-quality';
 import styles from './IdeModelsLedgerTab.module.css';
 
@@ -48,6 +49,15 @@ const METHOD_BADGES: Readonly<Record<string, { label: string; cat: CategoryId }>
   mediation: { label: '传导路径', cat: 'model' },
   'sem-fit': { label: 'SEM 拟合', cat: 'model' },
   'sem-paths': { label: 'SEM 路径', cat: 'model' },
+  'model-pk': { label: '多模型 ROC', cat: 'model' },
+  'oster-bounds': { label: 'Oster 边界', cat: 'model' },
+  'winsorize-robustness': { label: '缩尾稳健', cat: 'model' },
+  'mediation-bootstrap': { label: 'Bootstrap 中介', cat: 'model' },
+  'fdr-multiplicity': { label: 'BH-FDR 控制', cat: 'model' },
+  'subgroup-forest': { label: '亚组森林', cat: 'model' },
+  'psm-balance': { label: '倾向得分 PSM', cat: 'model' },
+  'moderation-slopes': { label: '调节斜率', cat: 'model' },
+  'latent-profile': { label: '潜在剖面 LPA', cat: 'diag' },
   ipa: { label: 'IPA 象限', cat: 'diag' },
   pareto: { label: '帕累托', cat: 'diag' },
   kano: { label: 'KANO 模型', cat: 'diag' },
@@ -317,7 +327,9 @@ export default function IdeModelsLedgerTab({
               {filtered.map((item, idx) => {
                 const m = metaOf(item.method);
                 const selected = activeResult?.id === item.id;
-                const hasPlot = CHART_METHODS.has(item.method);
+                const hasPlot =
+                  CHART_METHODS.has(item.method) ||
+                  Boolean(currentSectionIllustration(report.illustrations, item));
                 return (
                   <button
                     key={item.id}
@@ -382,23 +394,40 @@ export default function IdeModelsLedgerTab({
                   </div>
                 )}
 
-                {CHART_METHODS.has(activeResult.method) && (
-                  <div className={styles.figureBox}>
-                    <div className={styles.boxLabel}>出版级矢量图实时渲染预览</div>
-                    {svgLoading ? (
-                      <div className={styles.svgLoading}>正在渲染高清矢量图表…</div>
-                    ) : svgDataUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- Self-contained SVG data URI rendered safely without innerHTML.
-                      <img
-                        src={svgDataUrl}
-                        alt={activeResult.title}
-                        className={styles.svgImg}
-                      />
-                    ) : (
-                      <div className={styles.svgLoading}>该模型以规范三线表呈报完整参数</div>
-                    )}
-                  </div>
-                )}
+                {(() => {
+                  const activeIllustration = currentSectionIllustration(report.illustrations, activeResult);
+                  if (activeIllustration) {
+                    return (
+                      <div className={styles.figureBox}>
+                        <div className={styles.boxLabel}>Python 出版级统计插图预览（180 DPI）</div>
+                        {/* eslint-disable-next-line @next/next/no-img-element -- Self-contained verified PNG data URI from Python plot_sandbox. */}
+                        <img
+                          src={sectionIllustrationDataUrl(activeIllustration)}
+                          alt={activeResult.title}
+                          className={styles.svgImg}
+                        />
+                      </div>
+                    );
+                  }
+                  if (!CHART_METHODS.has(activeResult.method)) return null;
+                  return (
+                    <div className={styles.figureBox}>
+                      <div className={styles.boxLabel}>出版级矢量图实时渲染预览</div>
+                      {svgLoading ? (
+                        <div className={styles.svgLoading}>正在渲染高清矢量图表…</div>
+                      ) : svgDataUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- Self-contained SVG data URI rendered safely without innerHTML.
+                        <img
+                          src={svgDataUrl}
+                          alt={activeResult.title}
+                          className={styles.svgImg}
+                        />
+                      ) : (
+                        <div className={styles.svgLoading}>该模型以规范三线表呈报完整参数</div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {displayColCount > 0 && activeResult.rows.length > 0 && (
                   <div className={styles.tableBox}>

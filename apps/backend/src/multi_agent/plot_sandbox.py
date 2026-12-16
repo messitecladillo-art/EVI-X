@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 from typing import Any, Callable, Literal
 import xml.etree.ElementTree as ET
 
@@ -189,7 +190,7 @@ def _resolve_mpl_cache_dir(fallback_dir: str) -> str:
     candidate = Path(tempfile.gettempdir()) / "evix-mpl-cache"
     try:
         candidate.mkdir(parents=True, exist_ok=True)
-        probe = candidate / ".write_probe"
+        probe = candidate / f".write_probe.{os.getpid()}.{threading.get_ident()}"
         probe.write_text("ok", encoding="utf-8")
         probe.unlink(missing_ok=True)
         return str(candidate)
@@ -203,6 +204,7 @@ _DISPLAYED_ZERO_P_TEXT = _DISPLAYED_ZERO_P_PREFIX + r"\1"
 
 
 _CHILD_HARNESS = r"""
+import base64
 import copy
 import hashlib
 import io
@@ -212,6 +214,7 @@ import random
 import re
 import socket
 import statistics
+import struct
 import collections
 import itertools
 import sys
@@ -366,7 +369,17 @@ if mode == "plot":
     exec_globals["plt"] = plt
     exec_globals["np"] = np
 
-    _nat_palette = ("#1F4E78", "#0F766E", "#B5802A", "#8A3449", "#4A7EBB", "#64748B")
+    _default_nat_palette = ("#1F4E78", "#0F766E", "#B5802A", "#8A3449", "#4A7EBB", "#64748B")
+    _raw_pal = data_obj.get("_palette")
+    if isinstance(_raw_pal, (list, tuple)):
+        _clean_pal = tuple(
+            str(c).strip()
+            for c in _raw_pal
+            if isinstance(c, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", c.strip())
+        )
+        _nat_palette = _clean_pal + _default_nat_palette[len(_clean_pal):] if len(_clean_pal) >= 2 else _default_nat_palette
+    else:
+        _nat_palette = _default_nat_palette
 
     _inline_map = (
         ("construct:service_perception", "\u670d\u52a1\u611f\u77e5\u7efc\u5408\u5206"),
@@ -3366,7 +3379,7 @@ if mode == "plot":
         ax_att.set_xlim(0.0, d_max_plot)
         ax_att.set_ylim(b_min - 0.14 * b_span, b_max + 0.40 * b_span)
         ax_att.set_xlabel(
-            f"\u672a\u89c2\u6d4b\u4e0e\u5df2\u89c2\u6d4b\u9009\u62e9\u6bd4 \u03b4\n\u65e0\u63a7\u5236 \u03b2_0 = {b0:.3f} (R\u00b2={r0:.3f}) \u2192 \u53d7\u63a7 \u03b2\u0303 = {bt:.3f} (R\u00b2={rt:.3f})",
+            f"\u672a\u89c2\u6d4b\u4e0e\u5df2\u89c2\u6d4b\u9009\u62e9\u6bd4 \u03b4\n\u65e0\u63a7\u5236 \u03b2_0 = {b0:.3f} (R\u00b2={r0:.3f}) \u2192 \u53d7\u63a7 \u03b2_ctrl = {bt:.3f} (R\u00b2={rt:.3f})",
             fontsize=8.8,
             linespacing=1.28,
         )
@@ -4591,7 +4604,7 @@ if mode == "plot":
         ax_bh.set_xlim(0.4, float(m_tot) + 0.6)
         ax_bh.set_ylim(-0.03 * y_ceil_bh, y_ceil_bh)
         ax_bh.set_xlabel(
-            f"\u6709\u5e8f\u5047\u8bbe\u79e9\u6b21 i (m = {m_tot})\\n\u7a33\u5065\u4fdd\u7559 k_FDR = {k_fdr}/{m_tot} (Holm {k_holm}/{m_tot})  |  Storey \u03c0\u0302_0 = {pi0_val:.3f}",
+            f"\u6709\u5e8f\u5047\u8bbe\u79e9\u6b21 i (m = {m_tot})\n\u7a33\u5065\u4fdd\u7559 k_FDR = {k_fdr}/{m_tot} (Holm {k_holm}/{m_tot})  |  Storey \u03c0_0 = {pi0_val:.3f}",
             fontsize=8.7,
             linespacing=1.28,
         )
@@ -4678,7 +4691,7 @@ if mode == "plot":
         ax_vol.set_xlim(-x_lim_vol, x_lim_vol)
         ax_vol.set_ylim(-0.05 * y_ceil_vol, y_ceil_vol)
         ax_vol.set_xlabel(
-            f"\u6807\u51c6\u5316\u5173\u8054\u6548\u5e94\u4f30\u8ba1 (\u03b2 / r / Cohen's d)\\n\u6734\u7d20\u663e\u8457 {k_raw}/{m_tot}  |  \u8fc7\u6ee4\u5047\u9633\u6027\u81a8\u80c0 {k_false_pos} \u9879",
+            f"\u6807\u51c6\u5316\u5173\u8054\u6548\u5e94\u4f30\u8ba1 (\u03b2 / r / Cohen's d)\n\u6734\u7d20\u663e\u8457 {k_raw}/{m_tot}  |  \u8fc7\u6ee4\u5047\u9633\u6027\u81a8\u80c0 {k_false_pos} \u9879",
             fontsize=8.7,
             linespacing=1.28,
         )
@@ -7535,8 +7548,26 @@ if mode == "plot":
 
     buf = io.StringIO()
     fig.savefig(buf, format="svg", bbox_inches="tight", pad_inches=0.18, metadata={"Date": None})
+    out_obj = {"ok": True, "svg": buf.getvalue()}
+    if payload.get("renderPng"):
+        _png_bytes = b""
+        _png_w = 0
+        _png_h = 0
+        for _dpi in (180, 145, 115, 96):
+            _pbuf = io.BytesIO()
+            fig.savefig(_pbuf, format="png", dpi=_dpi, bbox_inches="tight", pad_inches=0.18, facecolor="white")
+            _cand = _pbuf.getvalue()
+            if len(_cand) >= 24 and _cand[:8] == b"\x89PNG\r\n\x1a\n":
+                _w, _h = struct.unpack(">II", _cand[16:24])
+                _png_bytes, _png_w, _png_h = _cand, int(_w), int(_h)
+                if len(_cand) <= 580_000 and 320 <= _w <= 2380 and 200 <= _h <= 1780:
+                    break
+        if _png_bytes:
+            out_obj["pngBase64"] = base64.b64encode(_png_bytes).decode("ascii")
+            out_obj["pngWidth"] = _png_w
+            out_obj["pngHeight"] = _png_h
     plt.close("all")
-    print(json.dumps({"ok": True, "svg": buf.getvalue()}, ensure_ascii=True))
+    print(json.dumps(out_obj, ensure_ascii=True))
 else:
     data_obj = copy.deepcopy(payload["data"])
     exec_globals["DATA"] = data_obj
@@ -7558,11 +7589,13 @@ def _run_child(
     code: str,
     data: dict[str, Any],
     timeout_s: float,
+    render_png: bool = False,
 ) -> dict[str, Any]:
     stdin_payload = json.dumps(
         {
             "h": _CHILD_HARNESS, "mode": mode, "code": code, "data": data,
             "displayed_zero_p": [_DISPLAYED_ZERO_P_RE.pattern, _DISPLAYED_ZERO_P_TEXT],
+            "renderPng": bool(render_png and mode == "plot"),
         },
         ensure_ascii=True,
         allow_nan=False,
@@ -7956,6 +7989,7 @@ def execute_sandbox_plot(
     max_repairs: int = 2,
     timeout_s: float = 12.0,
     vision_auditor: Callable[..., dict[str, Any]] | None = None,
+    render_png: bool = False,
 ) -> dict[str, Any]:
     """Run an AST-validated Matplotlib script offline and auto-repair SVG layout defects."""
     validate_sandbox_ast(script, mode="plot")
@@ -7966,12 +8000,15 @@ def execute_sandbox_plot(
     audit: dict[str, Any] = {}
     vision_res: dict[str, Any] | None = None
     rounds_used = 0
+    png_b64: str | None = None
+    png_w: int = 0
+    png_h: int = 0
 
     for round_idx in range(rounds_cap + 1):
         rounds_used = round_idx
         payload = deepcopy(base_data)
         payload["_layoutHints"] = _layout_hints_for_round(round_idx, audit if round_idx > 0 else None)
-        child_out = _run_child(mode="plot", code=script, data=payload, timeout_s=timeout_s)
+        child_out = _run_child(mode="plot", code=script, data=payload, timeout_s=timeout_s, render_png=render_png)
         raw_svg = str(child_out.get("svg") or "")
         if len(raw_svg.encode("utf-8")) > MAX_SVG_BYTES:
             raise SandboxExecutionError("svg_output_too_large")
@@ -7984,6 +8021,10 @@ def execute_sandbox_plot(
         audit = audit_svg_layout(svg)
         if not audit.get("vectorPure"):
             raise SandboxSecurityError("unsafe_svg_output")
+        if render_png and child_out.get("pngBase64"):
+            png_b64 = str(child_out.get("pngBase64"))
+            png_w = int(child_out.get("pngWidth") or 0)
+            png_h = int(child_out.get("pngHeight") or 0)
         vision_ok = True
         if vision_auditor is not None:
             vision_res = vision_auditor(svg=svg, audit=audit, round_idx=round_idx)
@@ -7992,7 +8033,7 @@ def execute_sandbox_plot(
         if audit.get("passed") and vision_ok:
             break
 
-    return {
+    result_obj: dict[str, Any] = {
         "ok": True,
         "svg": svg,
         "svgSha256": hashlib.sha256(svg.encode("utf-8")).hexdigest(),
@@ -8000,6 +8041,11 @@ def execute_sandbox_plot(
         "repairRounds": rounds_used,
         "visionAudit": vision_res,
     }
+    if render_png and png_b64:
+        result_obj["pngBase64"] = png_b64
+        result_obj["pngWidth"] = png_w
+        result_obj["pngHeight"] = png_h
+    return result_obj
 
 
 _PLOT_LABEL_MAP: tuple[tuple[str, str], ...] = (

@@ -5,6 +5,7 @@ from multi_agent.agents.writing_agent.services import reports as domain
 from multi_agent.agents.writing_agent.services.cover_assembly import assemble_cover_request
 from multi_agent.agents.writing_agent.services.pre_submission_gate import run_preflight_audit
 from multi_agent.agents.writing_agent.services.word_cloud_render import render_dense_wordcloud
+from application.services.heavy_empirical_bridge import run_heavy_empirical_pack
 from application.services.managed_compute import (
     build_managed_neural_critic,
     refresh_vllm_gateway_health,
@@ -35,6 +36,9 @@ PREFLIGHT_AUDIT_OPTIONAL = (
     'title', 'subtitle', 'competitionName', 'sections', 'report',
     'results', 'estimatedPages', 'expectedEdition', 'requireBlindReview',
 )
+
+HEAVY_EMPIRICAL_REQUIRED = ('csvText',)
+HEAVY_EMPIRICAL_OPTIONAL = ('topic', 'effortLevel', 'palette', 'maxPlots')
 
 
 def _parse_bool_query(raw: str | None, *, default: bool = True) -> bool:
@@ -103,6 +107,33 @@ def register_reports(app, *, auth, db, owned_project, operation, settings=None):
         audited = await asyncio.to_thread(run_preflight_audit, data, neural_critic=critic)
         response.headers['cache-control'] = 'no-store'
         return audited
+
+    @app.post('/api/reports/heavy-empirical-pack')
+    async def heavy_empirical_pack(request: Request, response: Response):
+        if request.headers.get('sec-fetch-site') == 'cross-site':
+            raise ApiError(403, 'origin_forbidden', '请从当前研究工作台页面发起操作。')
+        data = await body(request, HEAVY_EMPIRICAL_REQUIRED, HEAVY_EMPIRICAL_OPTIONAL, limit=2_600_000)
+        csv_text = data.get('csvText')
+        if not isinstance(csv_text, str) or not csv_text.strip():
+            raise ApiError(422, 'empty_csv', '请提供有效的 CSV 数据文本。')
+        topic = str(data.get('topic') or '').strip()[:240]
+        effort = str(data.get('effortLevel') or 'champion').strip().lower()
+        palette = data.get('palette')
+        max_plots = data.get('maxPlots')
+        if max_plots is not None:
+            if not isinstance(max_plots, int) or isinstance(max_plots, bool) or not (1 <= max_plots <= 9):
+                raise ApiError(422, 'invalid_max_plots', '绘图数量上限需为 1 至 9 的整数。')
+        pack = await asyncio.to_thread(
+            run_heavy_empirical_pack,
+            csv_text=csv_text,
+            topic=topic,
+            effort_level=effort,
+            palette=palette,
+            max_plots=max_plots,
+        )
+        response.headers['cache-control'] = 'no-store'
+        response.headers['x-content-type-options'] = 'nosniff'
+        return pack
 
     @app.get('/api/projects/{project_id}/report/ai-usage')
     def ai_usage(project_id: str, response: Response, user=Depends(auth), session=Depends(db)):

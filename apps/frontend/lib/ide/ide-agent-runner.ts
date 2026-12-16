@@ -67,6 +67,15 @@ import {
   type ExtractedOpenTextQuote,
 } from './empirical-prose-synthesizer.ts';
 import {
+  fetchBackendHeavyEmpiricalPack,
+  weaveHeavyEmpiricalIntoReport,
+} from './heavy-empirical-client.ts';
+import type { PrismEffortLevel } from './prism-appearance.ts';
+import {
+  applyReportVisualPackage,
+  selectDomainVisualPreset,
+} from './report-visual-packager.ts';
+import {
   putLocalSpillTable,
   registerBackendSpillRef,
   type IdeSpillDescriptor,
@@ -119,6 +128,8 @@ export type IdeAgentRunRequest = {
   isSignedIn?: boolean;
   csrfToken?: string | null;
   mode?: 'fast-rich' | 'deep-llm';
+  effortLevel?: PrismEffortLevel;
+  backendOrigin?: string;
   lockedSectionIds?: ReadonlySet<string>;
   archetypeId?: string;
   customTitle?: string;
@@ -4192,7 +4203,7 @@ function applyCustomTitleToReport(
   report: EditorContent,
   customTitle: string | undefined,
   fallbackTopic: string,
-  meta?: { sampleN?: number; hasLogit?: boolean; ipaMode?: 'stated' | 'derived' },
+  meta?: { sampleN?: number; hasLogit?: boolean; ipaMode?: 'stated' | 'derived'; forceFreshTitle?: boolean },
 ): { title: string; subtitle: string } {
   if (customTitle && customTitle.trim()) {
     const clean = normalizePaperProse(customTitle.trim());
@@ -4210,7 +4221,7 @@ function applyCustomTitleToReport(
         : '——基于四阶数据质控与多元统计建模的实证调查研究',
     };
   }
-  if (isStarterGenericTitle(report.title)) {
+  if (meta?.forceFreshTitle || isStarterGenericTitle(report.title)) {
     const cleanTopic = normalizePaperProse(fallbackTopic)
       .replace(/(?:原始|实测|问卷|数据|样本|实证调研|实证调查研究|调查研究|调查报告|市场调查|研究|调研)+$/u, '')
       .trim() || '城市公共服务与消费体验';
@@ -6055,6 +6066,8 @@ export async function runIdeAgentWorkflow(
     isSignedIn = false,
     csrfToken,
     mode,
+    effortLevel,
+    backendOrigin,
     lockedSectionIds,
     archetypeId,
     customTitle,
@@ -6714,6 +6727,10 @@ export async function runIdeAgentWorkflow(
       }
     }
 
+    const branch2aDomain = resolveDomainActionProfile(topicLabel, []);
+    const branch2aVisual = await applyReportVisualPackage(workingReport, branch2aDomain.domainKey, topicLabel);
+    workingReport = branch2aVisual.content;
+
     workingReport = restoreLockedSections(workingReport, snapshot.report, lockedSectionIds);
 
     let finalReport = workingReport;
@@ -7004,7 +7021,7 @@ async function deepAuthorReportViaBackend(params: {
         ? AbortSignal.any([params.signal, timeout])
         : params.signal ?? timeout;
 
-    const resultsPayload = (params.report.quality?.results ?? []).slice(0, 32).map(r => ({
+    const resultsPayload = (params.report.quality?.results ?? []).slice(0, 44).map(r => ({
       id: r.id,
       title: r.title,
       method: r.method,
@@ -7407,10 +7424,14 @@ async function deepAuthorReportViaBackend(params: {
     // Step 4: Findings, verified literature, 6-chapter high-burstiness prose, 10-slide deck & CTeX source
     emitStep(4, totalSteps, labelAt(3, '铸造原生矢量图与六章实证报告'), '织入分章矢量图表、三线表、核验文献、开放文本原声与四要素对策矩阵', 'running');
     await yieldBrowserVisualBeat(140);
+    const isFreshCsvUpload = Boolean(
+      csvFile && (!snapshot.dataset || snapshot.dataset.sourceHash !== sourceHash),
+    );
     const titledMeta = applyCustomTitleToReport(snapshot.report, customTitle, derivedTopic, {
       sampleN: effectiveTable.rows.length,
       hasLogit: Boolean(modeled.digest.logitOutcomeName),
       ipaMode: modeled.digest.ipaMode,
+      forceFreshTitle: isFreshCsvUpload && !onlyCleaning,
     });
     const { matchAwardArchetype } = await import('./award-corpus-skeletons.ts');
     const archetype = matchAwardArchetype(`${archetypeId ?? ''} ${derivedTopic} ${prompt}`);
@@ -7642,12 +7663,18 @@ async function deepAuthorReportViaBackend(params: {
       domainProfile.primaryOwner,
       domainProfile.stopLossLine,
     );
-    const existingResults = (snapshot.report.quality?.results ?? []).filter(
-      prev => !allResults.some(next => next.id === prev.id),
-    );
-    const existingFindings = (snapshot.report.quality?.findings ?? []).filter(
-      prev => !findings.some(next => next.id === prev.id),
-    );
+    const existingResults =
+      isFreshCsvUpload && !onlyCleaning
+        ? []
+        : (snapshot.report.quality?.results ?? []).filter(
+            prev => !allResults.some(next => next.id === prev.id),
+          );
+    const existingFindings =
+      isFreshCsvUpload && !onlyCleaning
+        ? []
+        : (snapshot.report.quality?.findings ?? []).filter(
+            prev => !findings.some(next => next.id === prev.id),
+          );
     const mergedResults = [...existingResults, ...allResults].slice(0, 120);
     const mergedFindings = [...existingFindings, ...findings].slice(0, 40);
 
@@ -7799,11 +7826,27 @@ async function deepAuthorReportViaBackend(params: {
           allResults,
         );
 
+    const baseReportSeed: EditorContent =
+      isFreshCsvUpload && !onlyCleaning
+        ? (() => {
+            const {
+              coverImage: _c,
+              frameImage: _f,
+              reportFrame: _rf,
+              illustrations: _ill,
+              figures: _fig,
+              ...rest
+            } = snapshot.report;
+            void _c; void _f; void _rf; void _ill; void _fig;
+            return rest;
+          })()
+        : snapshot.report;
+
     let draftReportBase: EditorContent = parseEditorContent({
-      ...snapshot.report,
+      ...baseReportSeed,
       title: titledMeta.title,
       subtitle: titledMeta.subtitle,
-      version: Math.max(snapshot.report.version, 2) as 2 | 3,
+      version: Math.max(baseReportSeed.version, 2) as 2 | 3,
       report: sectionsWithAppendices,
       references: validatedRefs,
       slides: nextSlides,
@@ -7817,6 +7860,56 @@ async function deepAuthorReportViaBackend(params: {
     if (!onlyCleaning && classification === 'user_provided') {
       draftReportBase = await embedResultsAsNativeExhibits(draftReportBase, allResults, modeled.digest);
     }
+
+    const effectiveEffort: PrismEffortLevel =
+      effortLevel ?? (mode === 'fast-rich' ? 'auto-crystal' : 'champion');
+    const visualPreset = selectDomainVisualPreset(domainProfile.domainKey, derivedTopic);
+    let heavyEmpiricalNote = '';
+    let heavyModelsAdded = 0;
+    let heavyPlotsAdded = 0;
+
+    if (!onlyCleaning && effectiveEffort !== 'auto-crystal' && effectiveCsvText) {
+      emitStep(
+        4,
+        totalSteps,
+        '调用 Python 重型计量与出版级绘图引擎',
+        `执行 ${effectiveEffort === 'champion' ? '国赛满血（多模型 5 折 ROC / Oster / 缩尾 / 中介 / LPA / BH-FDR / 亚组 / PSM）' : effectiveEffort === 'deep' ? '6 阶高阶计量与出版级出图' : '3 阶核心稳健性与 ROC 对比'}`,
+        'running',
+      );
+      const heavyOutcome = await fetchBackendHeavyEmpiricalPack({
+        csvText: serializeSurveyTableToCsv(effectiveTable),
+        topic: derivedTopic,
+        effortLevel: effectiveEffort,
+        palette: visualPreset.pythonPalette,
+        backendOrigin,
+        signal,
+      });
+      if (heavyOutcome.ok) {
+        const woven = await weaveHeavyEmpiricalIntoReport({
+          report: draftReportBase,
+          pack: heavyOutcome.pack,
+          sourceName,
+          sourceHash,
+          classification,
+        });
+        draftReportBase = woven.report;
+        allResults.push(...woven.addedResults);
+        heavyModelsAdded = woven.addedResults.length;
+        heavyPlotsAdded = woven.addedIllustrations.length;
+        heavyEmpiricalNote = `已联动 Python 重型实证内核新增 ${heavyModelsAdded} 项高阶稳健性与预测验证模型，并渲染 ${heavyPlotsAdded} 幅出版级矢量统计插图（耗时 ${(heavyOutcome.pack.engineSummary.elapsedMs / 1000).toFixed(1)}s）。`;
+      }
+    }
+
+    const visualPackaged = await applyReportVisualPackage(
+      draftReportBase,
+      domainProfile.domainKey,
+      derivedTopic,
+    );
+    draftReportBase = visualPackaged.content;
+    const visualArtNote =
+      visualPackaged.coverAttached && visualPackaged.frameAttached
+        ? `已自动装配“${visualPackaged.preset.label}”整页无字艺术封面、透明 A4 页框与全书统一图表配色。`
+        : '';
 
     let cloudExpandedSections = 0;
     let cloudExpandNote = '';
@@ -7913,7 +8006,9 @@ async function deepAuthorReportViaBackend(params: {
       };
 
     const summary = [
-      `已完成“${sourceName}”的${onlyCleaning ? '四阶数据清洗' : '全链路清洗、建模与成稿编排'}（保留 ${effectiveTable.rows.length}/${rawTable.rows.length} 份有效样本，有效率 ${effectiveRate}%，共登记 ${allResults.length} 项 SHA-256 锁定结果、${exhibitCount} 幅原生矢量图表/三线表、${validatedRefs.length} 条规范文献、${findings.length} 条研究发现与 ${nextSlides.length} 页答辩路演稿，当前体检基准分 ${csvBench.score}/100）。`,
+      `已完成“${sourceName}”的${onlyCleaning ? '四阶数据清洗' : '全链路清洗、建模与成稿编排'}（保留 ${effectiveTable.rows.length}/${rawTable.rows.length} 份有效样本，有效率 ${effectiveRate}%，共登记 ${allResults.length} 项 SHA-256 锁定结果、${exhibitCount} 幅原生图表/三线表、${validatedRefs.length} 条规范文献、${findings.length} 条研究发现与 ${nextSlides.length} 页答辩路演稿，当前体检基准分 ${csvBench.score}/100）。`,
+      heavyEmpiricalNote,
+      visualArtNote,
       cloudExpandNote,
       backendStream?.summary ?? '',
       modeled.narrativeLines[0] ?? '',

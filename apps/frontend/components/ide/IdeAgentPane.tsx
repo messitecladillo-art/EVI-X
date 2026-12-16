@@ -1162,11 +1162,17 @@ export default function IdeAgentPane({
                 >
                   <span className={styles.composerEngineDot} aria-hidden="true" />
                   <span>
-                    {executionMode === 'deep-llm'
+                    {prismConfig.effortLevel === 'champion'
                       ? isSignedIn
-                        ? 'DeepSeek 并发深扩'
-                        : '深度模式 · 需登录'
-                      : '本地 31 阶 · 0 积分'}
+                        ? '国赛满血 · 40 阶计量 + 云端深写'
+                        : '国赛满血 · 40 阶出版级出图'
+                      : prismConfig.effortLevel === 'deep'
+                        ? isSignedIn
+                          ? '深度模式 · 重型计量 + 云端深写'
+                          : '深度模式 · 37 阶出版级出图'
+                        : prismConfig.effortLevel === 'balanced'
+                          ? '均衡模式 · Python 稳健复核'
+                          : '极速模式 · 本地 31 阶直出'}
                   </span>
                 </span>
               )}
@@ -1295,9 +1301,13 @@ export default function IdeAgentPane({
             <span className={styles.composerCapDesc}>
               {running
                 ? `正在运行：${liveStep?.label ?? '初始化研究编排'} (${formatSeconds(liveNowMs || liveStep?.elapsedMs)})`
-                : executionMode === 'deep-llm'
-                  ? '深度：31 阶锁数字 + 并发深扩 · 支持 /btw 瞬问'
-                  : '极速：31 阶计量 · 0 积分 · 支持 /btw 瞬问'}
+                : prismConfig.effortLevel === 'champion'
+                  ? '国赛满血：31 阶本地 + Python 9 阶重型出图 · 支持 /btw 瞬问'
+                  : prismConfig.effortLevel === 'deep'
+                    ? '深度：31 阶 + Python 6 阶重型出图 · 支持 /btw 瞬问'
+                    : prismConfig.effortLevel === 'balanced'
+                      ? '均衡：31 阶 + Python 核心稳健复核 · 支持 /btw 瞬问'
+                      : '极速：31 阶计量 · 0 积分 · 支持 /btw 瞬问'}
             </span>
             <span className={styles.composerRingTelemetry} title={`实证模型锁定率 ${Math.min(100, Math.round((modelsCount / 31) * 100))}%`}>
               <svg viewBox="0 0 18 18" width={14} height={14} aria-hidden="true">
