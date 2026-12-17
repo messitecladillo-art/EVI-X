@@ -57,6 +57,11 @@ const METHOD_BADGES: Readonly<Record<string, { label: string; cat: CategoryId }>
   'subgroup-forest': { label: '亚组森林', cat: 'model' },
   'psm-balance': { label: '倾向得分 PSM', cat: 'model' },
   'moderation-slopes': { label: '调节斜率', cat: 'model' },
+  'fornell-larcker': { label: 'HTMT 效度', cat: 'psych' },
+  fsqca: { label: 'fsQCA 组态', cat: 'model' },
+  'aipw-evalue': { label: 'AIPW · E值', cat: 'model' },
+  'fourway-decomp': { label: '四向分解', cat: 'model' },
+  'uplift-qini': { label: 'Uplift Qini', cat: 'diag' },
   'latent-profile': { label: '潜在剖面 LPA', cat: 'diag' },
   ipa: { label: 'IPA 象限', cat: 'diag' },
   pareto: { label: '帕累托', cat: 'diag' },
@@ -121,6 +126,7 @@ type Props = {
   initialResultId?: string | null;
   onJumpToSection?: (sectionId: string) => void;
   onDispatchPrompt?: (prompt: string) => void;
+  onRunSingleOperator?: (operatorId: string, label: string) => Promise<void> | void;
 };
 
 export default function IdeModelsLedgerTab({
@@ -129,6 +135,7 @@ export default function IdeModelsLedgerTab({
   initialResultId = null,
   onJumpToSection,
   onDispatchPrompt,
+  onRunSingleOperator,
 }: Props) {
   const results = useMemo(() => report.quality?.results ?? [], [report.quality?.results]);
   const [subView, setSubView] = useState<'ledger' | 'periodic' | 'studio'>(() =>
@@ -269,7 +276,7 @@ export default function IdeModelsLedgerTab({
             className={effectiveView === 'periodic' ? styles.modeBtnActive : styles.modeBtn}
             onClick={() => setSubView('periodic')}
           >
-            31 阶周期表
+            48 阶周期表
           </button>
           <button
             type="button"
@@ -294,6 +301,7 @@ export default function IdeModelsLedgerTab({
               setSubView('ledger');
             }}
             onDispatchPrompt={onDispatchPrompt}
+            onRunSingleOperator={onRunSingleOperator}
           />
         </div>
       ) : (

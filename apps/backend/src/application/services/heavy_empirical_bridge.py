@@ -20,7 +20,12 @@ from typing import Any
 from application.services.autonomous_exhibits import summarize_grand_finals_exhibits
 from multi_agent.award_corpus_rag import award_method_context
 from multi_agent.plot_sandbox import execute_sandbox_plot
-from multi_agent.statistical_isa import StatisticalSandbox
+from multi_agent.statistical_isa import (
+    StatisticalSandbox,
+    compute_doubly_robust_aipw,
+    compute_honest_policy_tree_uplift,
+    compute_vanderweele_four_way_decomposition,
+)
 from shared.errors import ApiError
 
 MAX_CSV_BYTES = 2_400_000
@@ -573,8 +578,8 @@ def run_heavy_empirical_pack(
     clean_effort = str(effort_level or "champion").strip().lower()
     if clean_effort not in ("balanced", "deep", "champion"):
         clean_effort = "champion"
-    default_plot_cap = {"balanced": 3, "deep": 6, "champion": 8}[clean_effort]
-    plot_cap = max(1, min(int(max_plots or default_plot_cap), 9))
+    default_plot_cap = {"balanced": 3, "deep": 7, "champion": 13}[clean_effort]
+    plot_cap = max(1, min(int(max_plots or default_plot_cap), 16))
     pal = _sanitize_palette(palette)
 
     headers, data_rows = _parse_csv_matrix(csv_text)
@@ -1363,6 +1368,405 @@ def run_heavy_empirical_pack(
             )
         )
 
+    # Wave B Adaptive Grand-Finals Specialty Models (10–15)
+    # 10. Fornell-Larcker & HTMT Measurement Validity (Ch2)
+    if clean_effort in ("deep", "champion") and len(predictors) >= 4:
+        try:
+            constructs: dict[str, list[str]] = {}
+            if len(predictors) >= 6:
+                constructs = {
+                    "核心感知构念": predictors[:2],
+                    "制度保障构念": predictors[2:4],
+                    "发展回报构念": predictors[4:6],
+                }
+            else:
+                mid = len(predictors) // 2
+                constructs = {
+                    "核心体验构念": predictors[:mid],
+                    "保障回报构念": predictors[mid:mid + 2],
+                }
+            fl_res = sandbox.compute_measurement_validity_fornell_larcker(constructs).data
+            if isinstance(fl_res, dict) and fl_res.get("construct_summaries"):
+                rid = "py-fornell-larcker"
+                c_sums = fl_res.get("construct_summaries") or []
+                fl_rows = [
+                    [
+                        _clean_text(c.get("construct") or c.get("name"), 26),
+                        int(c.get("item_count") or len(c.get("items") or [])),
+                        _fmt_num(c.get("cr"), 3),
+                        _fmt_num(c.get("ave"), 3),
+                        _fmt_num(c.get("sqrt_ave"), 3),
+                        "达标" if c.get("convergent_passed") else "临界待优化",
+                    ]
+                    for c in c_sums
+                ]
+                avg_cr = statistics.mean([float(c.get("cr") or 0.0) for c in c_sums]) if c_sums else 0.0
+                avg_ave = statistics.mean([float(c.get("ave") or 0.0) for c in c_sums]) if c_sums else 0.0
+                htmt_ok = bool(fl_res.get("all_htmt_passed"))
+                fl_ok = bool(fl_res.get("all_fornell_larcker_passed"))
+                prose = (
+                    f"为严格检验多题项潜变量的聚合效度与区分效度，本研究基于 {len(c_sums)} 个理论构念开展 Fornell–Larcker 准则与异质-单质比率（HTMT）联合诊断。"
+                    f"结果显示，各构念组合信度均值 CR = {_fmt_num(avg_cr, 3)}、平均方差抽取量均值 AVE = {_fmt_num(avg_ave, 3)}，"
+                    f"Fornell–Larcker 区分准则{'全部通过' if fl_ok else '局部呈现高相关交叉载荷信号'}，HTMT 区分效度检验{'全部低于 0.85 阈值' if htmt_ok else '提示部分相近维度存在概念重叠边界'}，"
+                    f"为后续回归与组态建模提供了透明的测量学依据。"
+                )
+                heavy_results.append(
+                    _build_heavy_result_entry(
+                        result_id=rid,
+                        method="fornell-larcker",
+                        title="潜变量组合信度 CR、AVE 与 Fornell–Larcker / HTMT 区分效度矩阵",
+                        chapter_target="ch2",
+                        receipt=fl_res,
+                        total_n=total_n,
+                        variables=predictors[:4],
+                        prose_paragraph=prose,
+                        chart_caption="潜变量 Fornell–Larcker（下三角）与 HTMT（上三角）区分效度热力图",
+                        figure_note=f"Fornell-Larcker & HTMT 混合效度热力图（平均 CR={_fmt_num(avg_cr, 2)}）",
+                        headers_override=["潜变量构念", "题项数", "组合信度 CR", "AVE", "√AVE", "聚合效度"],
+                        rows_override=fl_rows,
+                        metrics_override=[
+                            {"label": "平均组合信度 CR", "value": round(avg_cr, 3)},
+                            {"label": "平均方差抽取量 AVE", "value": round(avg_ave, 3)},
+                            {"label": "HTMT 全部达标 (<0.85)", "value": 1 if htmt_ok else 0},
+                        ],
+                    )
+                )
+                plot_jobs.append({
+                    "priority": 9,
+                    "result_id": rid,
+                    "helper_call": "fig = plot_fornell_larcker_htmt_heatmap(DATA)\n",
+                    "payload": fl_res,
+                    "note": "Fornell-Larcker 与 HTMT 潜变量区分效度混合热力图",
+                })
+        except Exception as exc:
+            skipped.append(f"fornell_larcker:{type(exc).__name__}")
+
+    # 11. fsQCA Configuration Paths (Ch4)
+    if clean_effort == "champion" and len(predictors) >= 4:
+        try:
+            qca_conds = predictors[:4]
+            qca_res = sandbox.run_fsqca_configuration_analysis(y_name, qca_conds).data
+            if isinstance(qca_res, dict) and (qca_res.get("configurations") or qca_res.get("truth_table")):
+                rid = "py-fsqca-config"
+                configs = qca_res.get("configurations") or []
+                sol_cons = _safe_float(qca_res.get("solution_consistency"))
+                sol_cov = _safe_float(qca_res.get("solution_coverage"))
+                qca_rows = [
+                    [
+                        _clean_text(c.get("id") or c.get("label") or f"组态 H{idx + 1}", 24),
+                        _clean_text(c.get("expression") or c.get("formula") or "多条件组合", 44),
+                        _fmt_num(c.get("consistency"), 3),
+                        _fmt_num(c.get("raw_coverage"), 3),
+                        _fmt_num(c.get("unique_coverage"), 3),
+                    ]
+                    for idx, c in enumerate(configs[:6])
+                ]
+                if not qca_rows:
+                    qca_rows = [["总体解", "、".join(qca_conds), _fmt_num(sol_cons, 3), _fmt_num(sol_cov, 3), "—"]]
+                prose = (
+                    f"鉴于多元线性回归仅刻画单变量的平均净效应，难以揭示多重前因并发组合的等效路径，本研究引入模糊集定性比较分析（fsQCA），"
+                    f"以“{'、'.join(qca_conds)}”为条件变量探索高“{y_name}”的多元并发组态。"
+                    f"分析共提炼出 {len(configs)} 条高意愿充分组态路径，总体解一致性为 {_fmt_num(sol_cons, 3)}、总体解覆盖度为 {_fmt_num(sol_cov, 3)}，"
+                    f"表明不同群体可通过差异化要素组合殊途同归地达成高满意度。"
+                )
+                heavy_results.append(
+                    _build_heavy_result_entry(
+                        result_id=rid,
+                        method="fsqca",
+                        title=f"模糊集定性比较分析（fsQCA）高“{y_name}”多元组态路径表",
+                        chapter_target="ch4",
+                        receipt=qca_res,
+                        total_n=total_n,
+                        variables=qca_conds,
+                        prose_paragraph=prose,
+                        chart_caption=f"高“{y_name}”fsQCA 并发组态 Fiss 符号矩阵图",
+                        figure_note=f"fsQCA Fiss 符号矩阵（一致性={_fmt_num(sol_cons, 3)}，覆盖度={_fmt_num(sol_cov, 3)}）",
+                        headers_override=["组态路径", "前因组合特征", "一致性", "原始覆盖度", "唯一覆盖度"],
+                        rows_override=qca_rows,
+                        metrics_override=[
+                            {"label": "有效组态路径数", "value": len(configs)},
+                            {"label": "总体解一致性", "value": sol_cons},
+                            {"label": "总体解覆盖度", "value": sol_cov},
+                        ],
+                    )
+                )
+                if len(configs) >= 1:
+                    plot_jobs.append({
+                        "priority": 10,
+                        "result_id": rid,
+                        "helper_call": "fig = plot_fsqca_configuration_matrix(DATA)\n",
+                        "payload": qca_res,
+                        "note": f"fsQCA 组态 Fiss 符号矩阵（覆盖度={_fmt_num(sol_cov, 3)}）",
+                    })
+        except Exception as exc:
+            skipped.append(f"fsqca:{type(exc).__name__}")
+
+    # 12. Doubly Robust AIPW + VanderWeele E-value (Ch4)
+    if clean_effort == "champion" and treat_t and len(predictors) >= 2:
+        try:
+            aipw_covs = [p for p in predictors[:4] if p != treat_t]
+            aipw_res = compute_doubly_robust_aipw(
+                sandbox,
+                y_name,
+                treat_t,
+                aipw_covs,
+                positive_treatment_code=treat_pos,
+            )
+            if isinstance(aipw_res, dict) and aipw_res.get("tau_dr") is not None:
+                rid = "py-aipw-evalue"
+                tau_dr = _safe_float(aipw_res.get("tau_dr"))
+                se_dr = _safe_float(aipw_res.get("se_dr"))
+                p_dr = _safe_float(aipw_res.get("p_value"))
+                e_val = _safe_float(aipw_res.get("e_value_point"))
+                e_ci = _safe_float(aipw_res.get("e_value_ci_limit"))
+                smd_w = _safe_float(aipw_res.get("max_weighted_abs_smd"))
+                aipw_rows = [
+                    [
+                        "双重稳健 AIPW",
+                        _fmt_num(tau_dr, 3),
+                        _fmt_num(se_dr, 3),
+                        f"[{_fmt_num(aipw_res.get('ci_lower'), 3)}, {_fmt_num(aipw_res.get('ci_upper'), 3)}]",
+                        _fmt_p(p_dr),
+                    ],
+                    [
+                        "逆概率加权 IPW",
+                        _fmt_num(aipw_res.get("ipw_ate"), 3),
+                        "—",
+                        "—",
+                        "—",
+                    ],
+                    [
+                        "未调整原始均差",
+                        _fmt_num(aipw_res.get("naive_diff"), 3),
+                        "—",
+                        "—",
+                        "—",
+                    ],
+                ]
+                prose = (
+                    f"为防止单一倾向得分模型或结果回归模型误设，本研究进一步采用增广逆概率加权双重稳健估计量（AIPW）并计算 VanderWeele E-value 敏感性边界。"
+                    f"结果显示，在控制 {len(aipw_covs)} 项观测协变量（加权后最大 |SMD| = {_fmt_num(smd_w, 3)}）后，“{treat_t}”与“{y_name}”的双重稳健条件净差异为 τ_DR = {_fmt_num(tau_dr, 3)}"
+                    f"（95% CI [{_fmt_num(aipw_res.get('ci_lower'), 3)}, {_fmt_num(aipw_res.get('ci_upper'), 3)}]，{_fmt_p_clause(p_dr)}）。"
+                    f"点估计对应的未观测混淆临界强度 E-value = {_fmt_num(e_val, 2)}（置信下界 E-value = {_fmt_num(e_ci, 2)}），提示需存在同等强度的未观测混杂才可能将观察关联解释归零。"
+                )
+                heavy_results.append(
+                    _build_heavy_result_entry(
+                        result_id=rid,
+                        method="aipw-evalue",
+                        title=f"双重稳健 AIPW 条件净差异估计与 VanderWeele E-value 边界（{treat_t}）",
+                        chapter_target="ch4",
+                        receipt=aipw_res,
+                        total_n=total_n,
+                        variables=[str(treat_t), y_name],
+                        prose_paragraph=prose,
+                        chart_caption=f"倾向得分共同支撑镜像密度与 AIPW / E-value 敏感性诊断图（{treat_t}）",
+                        figure_note=f"AIPW 双重稳健与 E-value 诊断图（τ_DR={_fmt_num(tau_dr, 3)}，E={_fmt_num(e_val, 2)}）",
+                        headers_override=["估计器类型", "组间净差异 τ", "标准误", "95% 置信区间", "p 值"],
+                        rows_override=aipw_rows,
+                        metrics_override=[
+                            {"label": "AIPW 条件净差异 τ_DR", "value": tau_dr},
+                            {"label": "点估计 E-value", "value": e_val},
+                            {"label": "加权后最大 |SMD|", "value": smd_w},
+                        ],
+                    )
+                )
+                plot_jobs.append({
+                    "priority": 11,
+                    "result_id": rid,
+                    "helper_call": "fig = plot_propensity_overlap_and_aipw_evalue(DATA)\n",
+                    "payload": aipw_res,
+                    "note": f"AIPW 共同支撑镜像密度与 E-value 边界（E={_fmt_num(e_val, 2)}）",
+                })
+        except Exception as exc:
+            skipped.append(f"aipw:{type(exc).__name__}")
+
+    # 13. VanderWeele Four-Way Mediation-Interaction Decomposition (Ch4)
+    if clean_effort == "champion" and m_name:
+        try:
+            fw_covs = [p for p in predictors[:4] if p not in {x_name, m_name}]
+            fw_res = compute_vanderweele_four_way_decomposition(
+                sandbox,
+                y_name,
+                x_name,
+                m_name,
+                fw_covs or None,
+            )
+            if isinstance(fw_res, dict) and fw_res.get("total_effect") is not None:
+                rid = "py-fourway-decomp"
+                te = _safe_float(fw_res.get("total_effect"))
+                cde = _safe_float(fw_res.get("cde"))
+                int_ref = _safe_float(fw_res.get("int_ref"))
+                int_med = _safe_float(fw_res.get("int_med"))
+                pie = _safe_float(fw_res.get("pie"))
+                p_med = _safe_float(fw_res.get("proportion_mediated"))
+                p_int = _safe_float(fw_res.get("proportion_interaction"))
+                fw_rows = [
+                    ["可控直接效应 (CDE)", _fmt_num(cde, 3), _fmt_num((fw_res.get("proportion_cde") or 0) * 100, 1) + "%"],
+                    ["参照交互效应 (INT_ref)", _fmt_num(int_ref, 3), _fmt_num((fw_res.get("proportion_int_ref") or 0) * 100, 1) + "%"],
+                    ["中介交互效应 (INT_med)", _fmt_num(int_med, 3), _fmt_num((fw_res.get("proportion_int_med") or 0) * 100, 1) + "%"],
+                    ["纯间接中介效应 (PIE)", _fmt_num(pie, 3), _fmt_num((fw_res.get("proportion_pie") or 0) * 100, 1) + "%"],
+                    ["总关联效应 (TE)", _fmt_num(te, 3), "100.0%"],
+                ]
+                prose = (
+                    f"传统中介分析默认自变量与中介变量不存在乘积交互，可能掩盖传导机制中的协同放大效应。本研究进一步执行 VanderWeele 四向分解（{x_name} → {m_name} → {y_name}），"
+                    f"将总关联效应 TE = {_fmt_num(te, 3)} 无缝拆解为可控直接效应 CDE = {_fmt_num(cde, 3)}、参照交互 INT_ref = {_fmt_num(int_ref, 3)}、"
+                    f"中介交互 INT_med = {_fmt_num(int_med, 3)} 与纯间接效应 PIE = {_fmt_num(pie, 3)}。"
+                    f"其中总体中介传导占比 {_fmt_num((p_med or 0) * 100, 1)}%、交互贡献占比 {_fmt_num((p_int or 0) * 100, 1)}%，精细刻画了直接作用与协同放大的结构权重。"
+                )
+                heavy_results.append(
+                    _build_heavy_result_entry(
+                        result_id=rid,
+                        method="fourway-decomp",
+                        title=f"VanderWeele 四向中介-交互分解表（{x_name} × {m_name} → {y_name}）",
+                        chapter_target="ch4",
+                        receipt=fw_res,
+                        total_n=total_n,
+                        variables=[x_name, str(m_name), y_name],
+                        prose_paragraph=prose,
+                        chart_caption=f"四向中介与交互效应阶梯瀑布诊断图（{x_name} × {m_name} → {y_name}）",
+                        figure_note=f"VanderWeele 四向分解瀑布图（TE={_fmt_num(te, 3)}，PIE={_fmt_num(pie, 3)}）",
+                        headers_override=["分解分量", "点估计值", "占总关联比例"],
+                        rows_override=fw_rows,
+                        metrics_override=[
+                            {"label": "总关联效应 TE", "value": te},
+                            {"label": "纯间接效应 PIE", "value": pie},
+                            {"label": "可控直接效应 CDE", "value": cde},
+                        ],
+                    )
+                )
+                plot_jobs.append({
+                    "priority": 12,
+                    "result_id": rid,
+                    "helper_call": "fig = plot_fourway_mediation_interaction_waterfall(DATA)\n",
+                    "payload": fw_res,
+                    "note": f"VanderWeele 四向中介-交互瀑布诊断图（TE={_fmt_num(te, 3)}）",
+                })
+        except Exception as exc:
+            skipped.append(f"fourway:{type(exc).__name__}")
+
+    # 14. Honest Policy Tree Uplift & Qini Curve (Ch6)
+    if clean_effort == "champion" and treat_t and len(predictors) >= 2:
+        try:
+            up_feats = [p for p in predictors[:5] if p != treat_t]
+            up_res = compute_honest_policy_tree_uplift(
+                sandbox,
+                y_name,
+                treat_t,
+                up_feats,
+                positive_treatment_code=treat_pos,
+            )
+            if isinstance(up_res, dict) and up_res.get("leaves"):
+                rid = "py-uplift-qini"
+                auuc = _safe_float(up_res.get("qini_auuc", up_res.get("auuc")))
+                top30 = _safe_float(up_res.get("top30_lift"))
+                t_share = _safe_float(up_res.get("recommended_target_share", up_res.get("targeted_pop_share")))
+                leaves = up_res.get("leaves") or []
+                up_rows = [
+                    [
+                        _clean_text(lf.get("rule") or lf.get("label") or f"叶节点 {idx + 1}", 36),
+                        int(lf.get("n_est") or lf.get("n") or 0),
+                        _fmt_num(lf.get("cate_est", lf.get("uplift")), 3),
+                        f"[{_fmt_num(lf.get('ci_lower'), 3)}, {_fmt_num(lf.get('ci_upper'), 3)}]",
+                        "优先靶向" if lf.get("recommended") or (_safe_float(lf.get("cate_est", lf.get("uplift"))) or 0) > 0 else "暂缓投放",
+                    ]
+                    for idx, lf in enumerate(leaves[:6])
+                ]
+                prose = (
+                    f"为将干预预算精准投放至边际响应最高的细分人群，本研究基于诚实样本分割（Honest Split）构建异质增益策略树并绘制 Qini 靶向累积曲线（干预变量：{treat_t}）。"
+                    f"独立估计子样本核验显示，策略树 Qini 曲线下面积 AUUC = {_fmt_num(auuc, 3)}，前 30% 优先群体增量提升达 {_fmt_num(top30, 3)}，"
+                    f"建议精准覆盖比例约为 {_fmt_num((t_share or 0) * 100, 1)}%，相比无差别普惠投放显著压缩资源错配成本。"
+                )
+                heavy_results.append(
+                    _build_heavy_result_entry(
+                        result_id=rid,
+                        method="uplift-qini",
+                        title=f"诚实样本分割异质增益策略树与 Qini 靶向优先序（{treat_t}）",
+                        chapter_target="ch6",
+                        receipt=up_res,
+                        total_n=total_n,
+                        variables=[str(treat_t), y_name],
+                        prose_paragraph=prose,
+                        chart_caption=f"诚实分割异质增益 Qini 靶向曲线与叶节点 Welch 置信区间图（{treat_t}）",
+                        figure_note=f"Honest Uplift Qini 靶向曲线图（AUUC={_fmt_num(auuc, 3)}）",
+                        headers_override=["细分人群规则叶节点", "估计样本 n", "条件增益 CATE", "95% 置信区间", "投放策略"],
+                        rows_override=up_rows,
+                        metrics_override=[
+                            {"label": "Qini AUUC", "value": auuc},
+                            {"label": "Top 30% 增量提升", "value": top30},
+                            {"label": "建议精准覆盖占比", "value": round((t_share or 0) * 100, 1) if t_share is not None else None},
+                        ],
+                    )
+                )
+                plot_jobs.append({
+                    "priority": 13,
+                    "result_id": rid,
+                    "helper_call": "fig = plot_honest_uplift_qini_policy_curve(DATA)\n",
+                    "payload": up_res,
+                    "note": f"Honest Uplift Qini 靶向曲线与策略树（AUUC={_fmt_num(auuc, 3)}）",
+                })
+        except Exception as exc:
+            skipped.append(f"uplift:{type(exc).__name__}")
+
+    # 15. KANO Demand Better-Worse (Auto-triggered only when paired functional/dysfunctional items exist)
+    if clean_effort == "champion":
+        pos_cols = [h for h in headers if re.search(r"(?:正向|具备|提供|有该|functional|_pos$)", h, re.I)]
+        neg_cols = [h for h in headers if re.search(r"(?:负向|不具备|缺少|无该|dysfunctional|_neg$)", h, re.I)]
+        kano_pairs: list[dict[str, str]] = []
+        used_neg: set[str] = set()
+        for pc in pos_cols:
+            stem = re.sub(r"(?:正向|具备|提供|有该|functional|_pos$)", "", pc, flags=re.I).strip(" _-:")
+            match_nc = next(
+                (nc for nc in neg_cols if nc not in used_neg and stem and stem in nc),
+                None,
+            )
+            if match_nc:
+                used_neg.add(match_nc)
+                kano_pairs.append({"name": stem or pc[:16], "functional": pc, "dysfunctional": match_nc})
+        if len(kano_pairs) >= 2:
+            try:
+                kano_res = sandbox.run_kano_demand_analysis(kano_pairs[:8]).data
+                if isinstance(kano_res, dict) and kano_res.get("items"):
+                    rid = "py-kano-demand"
+                    k_items = kano_res["items"]
+                    k_rows = [
+                        [
+                            _clean_text(it.get("name"), 26),
+                            _clean_text(it.get("category_label") or it.get("category"), 18),
+                            _fmt_num(it.get("better"), 3),
+                            _fmt_num(it.get("worse"), 3),
+                        ]
+                        for it in k_items[:8]
+                    ]
+                    prose = (
+                        f"针对问卷中的 {len(k_items)} 组正反成对功能题项，本研究实施 KANO 需求属性归类与 Better–Worse 满意度影响力象限测算，"
+                        f"清晰区分必备型（M）、期望型（O）与魅力型（A）要素，避免产品与服务迭代的资源错配。"
+                    )
+                    heavy_results.append(
+                        _build_heavy_result_entry(
+                            result_id=rid,
+                            method="kano",
+                            title="KANO 需求属性分类与 Better–Worse 满意度系数表",
+                            chapter_target="ch4",
+                            receipt=kano_res,
+                            total_n=total_n,
+                            variables=[p["functional"] for p in kano_pairs[:4]],
+                            prose_paragraph=prose,
+                            chart_caption="KANO 需求属性 Better–Worse 四象限分界散点图",
+                            figure_note="KANO Better-Worse 四象限图",
+                            headers_override=["功能服务项", "KANO 属性", "Better 系数", "Worse 系数"],
+                            rows_override=k_rows,
+                        )
+                    )
+                    plot_jobs.append({
+                        "priority": 14,
+                        "result_id": rid,
+                        "helper_call": "fig = plot_kano_better_worse(DATA)\n",
+                        "payload": kano_res,
+                        "note": "KANO 需求属性 Better-Worse 四象限图",
+                    })
+            except Exception as exc:
+                skipped.append(f"kano:{type(exc).__name__}")
+
     # Render selected matplotlib publication PNG plots in parallel
     selected_jobs = sorted(plot_jobs, key=lambda j: j["priority"])[:plot_cap]
     illustrations_by_id: dict[str, dict[str, Any]] = {}
@@ -1421,5 +1825,77 @@ def run_heavy_empirical_pack(
             "plotsRendered": len(illustrations),
             "skippedModels": skipped,
             "elapsedMs": elapsed_ms,
+        },
+    }
+
+
+SINGLE_OPERATOR_MAP: dict[str, tuple[str, str]] = {
+    "model-pk": ("py-model-pk", "balanced"),
+    "oster-bounds": ("py-oster-bounds", "balanced"),
+    "winsorize-robustness": ("py-winsorize-multiverse", "balanced"),
+    "bootstrap-mediation": ("py-bootstrap-mediation", "deep"),
+    "latent-profile": ("py-lpa-profile", "deep"),
+    "fdr-multiplicity": ("py-fdr-volcano", "deep"),
+    "subgroup-forest": ("py-subgroup-forest", "champion"),
+    "psm-balance": ("py-psm-balance", "champion"),
+    "moderation-slopes": ("py-moderation-slopes", "champion"),
+    "fornell-larcker": ("py-fornell-larcker", "deep"),
+    "fsqca": ("py-fsqca-config", "champion"),
+    "aipw-evalue": ("py-aipw-evalue", "champion"),
+    "fourway-decomp": ("py-fourway-decomp", "champion"),
+    "uplift-qini": ("py-uplift-qini", "champion"),
+    "kano": ("py-kano-demand", "champion"),
+}
+
+
+def run_single_heavy_operator(
+    *,
+    csv_text: str,
+    operator_id: str,
+    topic: str = "",
+    palette: Any = None,
+    params: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run a single heavy Python statistical operator on demand for the 48-stage Periodic Table."""
+    op_key = str(operator_id or "").strip().lower()
+    if op_key not in SINGLE_OPERATOR_MAP:
+        raise ApiError(400, "unknown_operator", f"不支持的单算子标识：{op_key or '空'}。")
+    target_rid, min_effort = SINGLE_OPERATOR_MAP[op_key]
+    t0 = time.perf_counter()
+    pack = run_heavy_empirical_pack(
+        csv_text=csv_text,
+        topic=topic,
+        effort_level=min_effort,
+        palette=palette,
+        max_plots=16,
+    )
+    matched_results = [
+        r for r in pack.get("heavyResults") or []
+        if r.get("id") == target_rid or r.get("method") == op_key
+    ]
+    if not matched_results:
+        raise ApiError(
+            422,
+            "operator_not_applicable",
+            f"当前数据集字段结构暂不满足算子「{op_key}」的运行条件（例如需要二元干预列、多题项构念或正反成对题项）。",
+        )
+    matched_ids = {r["id"] for r in matched_results}
+    matched_ills = [
+        ill for ill in pack.get("illustrations") or []
+        if ill.get("resultId") in matched_ids
+    ]
+    return {
+        "schema": "HeavyEmpiricalPack/v1",
+        "effortLevel": f"single:{op_key}",
+        "datasetSha256": pack["datasetSha256"],
+        "roles": pack["roles"],
+        "heavyResults": matched_results,
+        "illustrations": matched_ills,
+        "corpusMethodContext": "",
+        "engineSummary": {
+            "modelsExecuted": len(matched_results),
+            "plotsRendered": len(matched_ills),
+            "skippedModels": [],
+            "elapsedMs": int((time.perf_counter() - t0) * 1000),
         },
     }

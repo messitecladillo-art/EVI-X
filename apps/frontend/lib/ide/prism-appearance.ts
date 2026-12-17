@@ -176,7 +176,7 @@ export const PRISM_EFFORT_LEVELS: ReadonlyArray<{
     label: '极耀星穹 · 国赛冲奖',
     shortLabel: '国赛满血',
     executionMode: 'deep-llm',
-    desc: '40 阶全链计量（含 PSM / 亚组森林 / 调节斜率）+ 8 幅 Python 出版级矢量图 + 大刊封面花边 + 红队防御闭环',
+    desc: '48 阶自适应全链计量（含 HTMT / fsQCA / AIPW+E值 / 四向分解 / Uplift Qini / PSM / 亚组森林）+ 14 幅 Python 出版级矢量图 + 剪影词云 + 红队自愈闭环',
     stars: 6,
     isCrystal: false,
   },
@@ -232,7 +232,16 @@ export const PRISM_COMPANIONS: ReadonlyArray<{
   { id: 'star-whale', name: '星澜鲸', role: '深海算力鲸', tagline: '守护长篇成稿与引证溯源' },
 ];
 
-export type PeriodicFamilyId = 'qc' | 'desc' | 'psych' | 'reg' | 'seg' | 'nlp' | 'exhibit';
+export type PeriodicFamilyId =
+  | 'qc'
+  | 'desc'
+  | 'psych'
+  | 'reg'
+  | 'seg'
+  | 'nlp'
+  | 'exhibit'
+  | 'robust'
+  | 'causal';
 
 export const PERIODIC_FAMILIES: ReadonlyArray<{
   id: PeriodicFamilyId;
@@ -246,6 +255,8 @@ export const PERIODIC_FAMILIES: ReadonlyArray<{
   { id: 'seg', label: '诊断与分群族', short: '分群' },
   { id: 'nlp', label: '文本与语义族', short: '文本' },
   { id: 'exhibit', label: '图谱与决策族', short: '决策' },
+  { id: 'robust', label: '高阶稳健与准实验族', short: '稳健' },
+  { id: 'causal', label: '非线性组态与预测族', short: '高阶' },
 ];
 
 export type PeriodicModelElement = {
@@ -257,6 +268,7 @@ export type PeriodicModelElement = {
   methods: string[];
   summary: string;
   promptHint: string;
+  pythonOperatorId?: string;
 };
 
 export const PERIODIC_EMPIRICAL_MODELS: ReadonlyArray<PeriodicModelElement> = [
@@ -291,6 +303,23 @@ export const PERIODIC_EMPIRICAL_MODELS: ReadonlyArray<PeriodicModelElement> = [
   { atomicNumber: 29, symbol: 'Rm', name: '研究技术路线图', family: 'exhibit', resultIdHint: 'ide-roadmap-diagram', methods: ['framework'], summary: '五阶段实证逻辑闭环矢量路线图', promptHint: '@全流程成稿 请生成本研究五阶段技术路线矢量框图' },
   { atomicNumber: 30, symbol: 'Qt', name: '问卷构念结构树', family: 'exhibit', resultIdHint: 'ide-questionnaire-tree', methods: ['diagram'], summary: '问卷题组与潜变量测量映射树', promptHint: '@问卷设计 请生成问卷模块与潜变量题项映射结构树' },
   { atomicNumber: 31, symbol: 'Ac', name: '四要素施策矩阵', family: 'exhibit', resultIdHint: 'ide-action-matrix', methods: ['policy-matrix'], summary: '主体 × 举措 × 周期 × KPI 闭环表', promptHint: '@国赛精修润色 请输出四要素分级施策与可量化 KPI 矩阵表' },
+  { atomicNumber: 32, symbol: 'Mk', name: '多模型 5 折 ROC', family: 'causal', resultIdHint: 'py-model-pk', methods: ['model-pk'], summary: 'Logit/RF/GBDT 五折样本外 AUC 擂台', promptHint: '@数据分析 请运行多模型 5 折交叉验证 ROC 对比与特征贡献排序', pythonOperatorId: 'model-pk' },
+  { atomicNumber: 33, symbol: 'Os', name: 'Oster 混淆边界', family: 'robust', resultIdHint: 'py-oster-bounds', methods: ['oster-bounds'], summary: '未观测遗漏变量临界比例 |δ*| 曲线', promptHint: '@数据分析 请计算 Oster 未观测混淆敏感性临界值 δ*', pythonOperatorId: 'oster-bounds' },
+  { atomicNumber: 34, symbol: 'Wn', name: '缩尾稳健矩阵', family: 'robust', resultIdHint: 'py-winsorize-multiverse', methods: ['winsorize-robustness'], summary: '极端值缩尾与多子样本规格森林图', promptHint: '@数据分析 请执行缩尾与子样本多规格稳健性矩阵检验', pythonOperatorId: 'winsorize-robustness' },
+  { atomicNumber: 35, symbol: 'Bm', name: '重型中介传导', family: 'robust', resultIdHint: 'py-bootstrap-mediation', methods: ['mediation-bootstrap'], summary: 'Python 1000 次 Bootstrap 中介路径', promptHint: '@数据分析 请执行 1000 次重采样 Bootstrap 中介传导检验', pythonOperatorId: 'bootstrap-mediation' },
+  { atomicNumber: 36, symbol: 'Lp', name: '潜在剖面 LPA', family: 'causal', resultIdHint: 'py-lpa-profile', methods: ['latent-profile'], summary: 'BIC 拐点与 Entropy 概率潜在类别', promptHint: '@数据分析 请运行潜在剖面分析 LPA 并检验 BIC 拐点与 Entropy', pythonOperatorId: 'latent-profile' },
+  { atomicNumber: 37, symbol: 'Fd', name: 'BH-FDR 火山图', family: 'robust', resultIdHint: 'py-fdr-volcano', methods: ['fdr-multiplicity'], summary: 'Benjamini-Hochberg 与 Holm 假阳性控制', promptHint: '@数据分析 请执行 BH-FDR 与 Holm 多重假设检验校正', pythonOperatorId: 'fdr-multiplicity' },
+  { atomicNumber: 38, symbol: 'Sg', name: '亚组异质森林', family: 'robust', resultIdHint: 'py-subgroup-forest', methods: ['subgroup-forest'], summary: '分层条件斜率与 Cochran Q / I²', promptHint: '@数据分析 请绘制按人群分层的多亚组异质性森林图', pythonOperatorId: 'subgroup-forest' },
+  { atomicNumber: 39, symbol: 'Ps', name: 'PSM 平衡匹配', family: 'robust', resultIdHint: 'py-psm-balance', methods: ['psm-balance'], summary: '1:1 卡尺倾向得分匹配与 Love Plot', promptHint: '@数据分析 请执行倾向得分匹配 PSM 与协变量平衡 Love Plot', pythonOperatorId: 'psm-balance' },
+  { atomicNumber: 40, symbol: 'Md', name: '调节简单斜率', family: 'robust', resultIdHint: 'py-moderation-slopes', methods: ['moderation-slopes'], summary: '均值中心化交互项与 ±1SD 边际斜率', promptHint: '@数据分析 请运行均值中心化调节效应与简单斜率检验', pythonOperatorId: 'moderation-slopes' },
+  { atomicNumber: 41, symbol: 'Fl', name: 'HTMT 效度矩阵', family: 'psych', resultIdHint: 'py-fornell-larcker', methods: ['fornell-larcker'], summary: 'CR/AVE 与 Fornell-Larcker / HTMT 热图', promptHint: '@数据分析 请核验潜变量 CR、AVE 与 Fornell-Larcker/HTMT 区分效度', pythonOperatorId: 'fornell-larcker' },
+  { atomicNumber: 42, symbol: 'Qa', name: 'fsQCA 并发组态', family: 'causal', resultIdHint: 'py-fsqca-config', methods: ['fsqca'], summary: '模糊集定性比较与 Fiss 符号矩阵', promptHint: '@数据分析 请执行 fsQCA 模糊集定性比较组态路径分析', pythonOperatorId: 'fsqca' },
+  { atomicNumber: 43, symbol: 'Ai', name: 'AIPW 与 E 值', family: 'causal', resultIdHint: 'py-aipw-evalue', methods: ['aipw-evalue'], summary: '双重稳健净差异与 VanderWeele E-value', promptHint: '@数据分析 请运行双重稳健 AIPW 估计并测算 VanderWeele E-value', pythonOperatorId: 'aipw-evalue' },
+  { atomicNumber: 44, symbol: 'Fw', name: '四向中介交互', family: 'causal', resultIdHint: 'py-fourway-decomp', methods: ['fourway-decomp'], summary: 'VanderWeele 四向 CDE/INT/PIE 瀑布分解', promptHint: '@数据分析 请执行 VanderWeele 四向中介-交互分解瀑布分析', pythonOperatorId: 'fourway-decomp' },
+  { atomicNumber: 45, symbol: 'Up', name: 'Uplift Qini 树', family: 'causal', resultIdHint: 'py-uplift-qini', methods: ['uplift-qini'], summary: '诚实样本分割异质增益靶向策略树', promptHint: '@数据分析 请构建诚实分割 Uplift 策略树与 Qini 靶向曲线', pythonOperatorId: 'uplift-qini' },
+  { atomicNumber: 46, symbol: 'Kn', name: 'KANO 需求象限', family: 'causal', resultIdHint: 'py-kano-demand', methods: ['kano'], summary: '正反成对题项 Better-Worse 四象限', promptHint: '@数据分析 请执行 KANO 需求归类与 Better-Worse 四象限图', pythonOperatorId: 'kano' },
+  { atomicNumber: 47, symbol: 'Sw', name: '主题剪影词云', family: 'nlp', resultIdHint: 'ide-open-wordcloud', methods: ['wordcloud'], summary: 'Python 1400×680 意象剪影 + Top12 双轴图', promptHint: '@数据分析 请渲染开放文本主题意象剪影双轴词云' },
+  { atomicNumber: 48, symbol: 'Jc', name: '红队盲审闭环', family: 'exhibit', resultIdHint: 'ide-action-matrix', methods: ['policy-matrix', 'quality-control'], summary: '650KB 五维国赛评审法庭与自动自愈', promptHint: '@国赛精修润色 请执行全书红队盲审自检与一键自愈' },
 ];
 
 const STORAGE_KEY = 'evix.prism.optical.v1';

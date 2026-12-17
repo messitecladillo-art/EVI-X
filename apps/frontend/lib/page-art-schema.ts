@@ -48,7 +48,7 @@ export const PAGE_ART_LIMITS = {
 
 export const SECTION_ILLUSTRATION_LIMITS = {
   maxBytes: 650_000,
-  maxCount: 12,
+  maxCount: 20,
   minWidth: 320,
   maxWidth: 2400,
   minHeight: 200,

@@ -68,13 +68,16 @@ import {
 } from './empirical-prose-synthesizer.ts';
 import {
   fetchBackendHeavyEmpiricalPack,
+  fetchBackendSilhouetteWordcloud,
   weaveHeavyEmpiricalIntoReport,
 } from './heavy-empirical-client.ts';
+import { SECTION_ILLUSTRATION_LIMITS } from '../page-art-schema.ts';
 import type { PrismEffortLevel } from './prism-appearance.ts';
 import {
   applyReportVisualPackage,
   selectDomainVisualPreset,
 } from './report-visual-packager.ts';
+import { getActiveSovereignByok } from './sovereign-model-store.ts';
 import {
   putLocalSpillTable,
   registerBackendSpillRef,
@@ -5945,18 +5948,29 @@ async function callBackendSelectionAction(params: {
     if (params.csrfToken) headers['X-CSRF-Token'] = params.csrfToken;
 
     const cleanTopic = (params.topic ?? '').trim().slice(0, 180);
-    const res = await fetch('/api/ide/selection-action', {
+    const activeByok = getActiveSovereignByok();
+    const selEndpoint = activeByok ? '/api/reports/byok-selection' : '/api/ide/selection-action';
+    const selBody: Record<string, unknown> = {
+      action: params.action,
+      ...(cleanTopic ? { topic: cleanTopic } : {}),
+      selectedText: cleanSelected.slice(0, 3200),
+      sectionTitle: params.sectionTitle.slice(0, 140),
+      userInstruction: params.userInstruction.slice(0, 600),
+      lockedStatsSummary: params.lockedStatsSummary.slice(0, 2800),
+    };
+    if (activeByok) {
+      selBody.byok = {
+        provider: activeByok.provider,
+        baseUrl: activeByok.baseUrl,
+        model: activeByok.model,
+        apiKey: activeByok.apiKey,
+      };
+    }
+    const res = await fetch(selEndpoint, {
       method: 'POST',
       credentials: 'same-origin',
       headers,
-      body: JSON.stringify({
-        action: params.action,
-        ...(cleanTopic ? { topic: cleanTopic } : {}),
-        selectedText: cleanSelected.slice(0, 3200),
-        sectionTitle: params.sectionTitle.slice(0, 140),
-        userInstruction: params.userInstruction.slice(0, 600),
-        lockedStatsSummary: params.lockedStatsSummary.slice(0, 2800),
-      }),
+      body: JSON.stringify(selBody),
       signal: mergedSignal,
     });
     if (!res.ok) return null;
@@ -7044,33 +7058,45 @@ async function deepAuthorReportViaBackend(params: {
       text: q.text,
     }));
 
-    const res = await fetch('/api/ide/deep-author-report', {
+    const activeByok = getActiveSovereignByok();
+    const authorEndpoint = activeByok ? '/api/reports/byok-author' : '/api/ide/deep-author-report';
+    const authorBody: Record<string, unknown> = {
+      topic: params.topic.slice(0, 180),
+      lockedStatsSummary: params.lockedSummary.slice(0, 5000),
+      sections: targetSections.map(s => ({
+        id: s.id,
+        title: s.title,
+        part: reportPart(s.title),
+        body: (s.body || '').slice(0, 4000),
+        blocks: (s.blocks ?? []).map(b => ({
+          id: b.id,
+          kind: b.kind,
+          text: b.text,
+          caption: b.kind === 'chart' || b.kind === 'table' ? b.text : undefined,
+          evidenceId: b.evidenceId,
+          valueColumn: b.valueColumn,
+        })),
+      })),
+      results: resultsPayload,
+      findings: findingsPayload,
+      references: refsPayload,
+      openTextQuotes: quotesPayload,
+      sampleInfo: params.sampleInfo ?? {},
+    };
+    if (activeByok) {
+      authorBody.byok = {
+        provider: activeByok.provider,
+        baseUrl: activeByok.baseUrl,
+        model: activeByok.model,
+        apiKey: activeByok.apiKey,
+      };
+    }
+
+    const res = await fetch(authorEndpoint, {
       method: 'POST',
       credentials: 'same-origin',
       headers,
-      body: JSON.stringify({
-        topic: params.topic.slice(0, 180),
-        lockedStatsSummary: params.lockedSummary.slice(0, 5000),
-        sections: targetSections.map(s => ({
-          id: s.id,
-          title: s.title,
-          part: reportPart(s.title),
-          body: (s.body || '').slice(0, 4000),
-          blocks: (s.blocks ?? []).map(b => ({
-            id: b.id,
-            kind: b.kind,
-            text: b.text,
-            caption: b.kind === 'chart' || b.kind === 'table' ? b.text : undefined,
-            evidenceId: b.evidenceId,
-            valueColumn: b.valueColumn,
-          })),
-        })),
-        results: resultsPayload,
-        findings: findingsPayload,
-        references: refsPayload,
-        openTextQuotes: quotesPayload,
-        sampleInfo: params.sampleInfo ?? {},
-      }),
+      body: JSON.stringify(authorBody),
       signal: mergedSignal,
     });
 
@@ -7876,14 +7902,36 @@ async function deepAuthorReportViaBackend(params: {
         `执行 ${effectiveEffort === 'champion' ? '国赛满血（多模型 5 折 ROC / Oster / 缩尾 / 中介 / LPA / BH-FDR / 亚组 / PSM）' : effectiveEffort === 'deep' ? '6 阶高阶计量与出版级出图' : '3 阶核心稳健性与 ROC 对比'}`,
         'running',
       );
-      const heavyOutcome = await fetchBackendHeavyEmpiricalPack({
-        csvText: serializeSurveyTableToCsv(effectiveTable),
-        topic: derivedTopic,
-        effortLevel: effectiveEffort,
-        palette: visualPreset.pythonPalette,
-        backendOrigin,
-        signal,
-      });
+      const wcSnap = allResults.find(r => r.id === 'ide-open-wordcloud');
+      const wcFreqs: Record<string, number> = {};
+      if (wcSnap) {
+        for (const row of wcSnap.rows) {
+          const term = String(row[0] ?? '').trim();
+          const wt = Number(row[1] ?? 0);
+          if (term && Number.isFinite(wt) && wt > 0) wcFreqs[term] = wt;
+        }
+      }
+      const [heavyOutcome, wcIllustration] = await Promise.all([
+        fetchBackendHeavyEmpiricalPack({
+          csvText: serializeSurveyTableToCsv(effectiveTable),
+          topic: derivedTopic,
+          effortLevel: effectiveEffort,
+          palette: visualPreset.pythonPalette,
+          backendOrigin,
+          signal,
+        }),
+        wcSnap && Object.keys(wcFreqs).length >= 4
+          ? fetchBackendSilhouetteWordcloud({
+              frequencies: wcFreqs,
+              topic: derivedTopic,
+              palette: visualPreset.pythonPalette,
+              resultId: wcSnap.id,
+              resultHash: wcSnap.resultHash,
+              backendOrigin,
+              signal,
+            })
+          : Promise.resolve(null),
+      ]);
       if (heavyOutcome.ok) {
         const woven = await weaveHeavyEmpiricalIntoReport({
           report: draftReportBase,
@@ -7897,6 +7945,21 @@ async function deepAuthorReportViaBackend(params: {
         heavyModelsAdded = woven.addedResults.length;
         heavyPlotsAdded = woven.addedIllustrations.length;
         heavyEmpiricalNote = `已联动 Python 重型实证内核新增 ${heavyModelsAdded} 项高阶稳健性与预测验证模型，并渲染 ${heavyPlotsAdded} 幅出版级矢量统计插图（耗时 ${(heavyOutcome.pack.engineSummary.elapsedMs / 1000).toFixed(1)}s）。`;
+      }
+      if (wcIllustration) {
+        const keptIlls = (draftReportBase.illustrations ?? []).filter(i => i.resultId !== wcIllustration.resultId);
+        const mergedIlls = [wcIllustration, ...keptIlls].slice(0, SECTION_ILLUSTRATION_LIMITS.maxCount);
+        try {
+          draftReportBase = parseEditorContent({
+            ...draftReportBase,
+            version: 3,
+            illustrations: mergedIlls,
+          });
+          heavyPlotsAdded += 1;
+          heavyEmpiricalNote = `${heavyEmpiricalNote}${heavyEmpiricalNote ? ' ' : ''}已生成 1400×680 主题意象剪影双轴词云并自动织入第五章。`;
+        } catch {
+          // Keep SVG wordcloud fallback on validation error
+        }
       }
     }
 
@@ -7914,7 +7977,9 @@ async function deepAuthorReportViaBackend(params: {
     let cloudExpandedSections = 0;
     let cloudExpandNote = '';
     const shouldAutoExpandSignedIn =
-      !onlyCleaning && Boolean(isSignedIn) && Boolean(csrfToken) && mode !== 'fast-rich';
+      !onlyCleaning &&
+      mode !== 'fast-rich' &&
+      (Boolean(getActiveSovereignByok()) || (Boolean(isSignedIn) && Boolean(csrfToken)));
     if (shouldAutoExpandSignedIn) {
       emitStep(
         4,

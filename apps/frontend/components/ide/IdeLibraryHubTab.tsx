@@ -128,7 +128,7 @@ export default function IdeLibraryHubTab({
       if (!detail?.title) return;
       const mList = (detail.methods ?? []).slice(0, 4).join('、') || '信效度、回归、IPA与聚类';
       onRunPrompt(
-        `@国赛范文骨架 请借鉴《${detail.title}》的“${detail.archetypeLabel ?? '国奖高分母型'}”章节脉络与统计方法阶梯（${mList}），为我当前的原创课题重塑报告结构与实证框架`,
+        `@全流程成稿 参考历届获奖报告《${detail.title}》的“${detail.archetypeLabel ?? '国奖高分母型'}”结构与统计方法链拓扑（${mList}；仅借鉴方法阶梯与章节逻辑，严格原创不复制原文），基于我当前上传的数据执行 48 阶自适应实证建模与国赛规范成稿`,
       );
     };
     window.addEventListener('evix:apply-case-skeleton', onApplySkeleton);
@@ -218,15 +218,16 @@ export default function IdeLibraryHubTab({
 
                       <button
                         type="button"
+                        data-testid={`award-method-chain-${arch.id}`}
                         className={styles.archetypeApplyBtn}
-                        aria-label={`套用${arch.name}重塑当前报告骨架`}
+                        aria-label={`借鉴${arch.name}方法链到当前工作区`}
                         onClick={() =>
                           onRunPrompt?.(
-                            `@国赛范文骨架 请按“${arch.name}”重塑当前报告章节过渡桥、五步摘要、表文叙事节奏与四要素建议`,
+                            `@全流程成稿 参考“${arch.name}”方法链拓扑（${ladderPreview}；仅借鉴结构与统计链路，零原文复制），为当前工作区重塑章节过渡桥、48 阶高阶实证分析与四要素可量化施策矩阵`,
                           )
                         }
                       >
-                        套用此母型骨架 ›
+                        借鉴此方法链到当前工作区 ›
                       </button>
                     </article>
                   );

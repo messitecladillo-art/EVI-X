@@ -13,7 +13,7 @@ class LatexService:
         self.owned_project = owned_project
         self.compiler = domain.LatexCompiler(self.settings)
 
-    async def compile_report(self, *, project_id: str, user, session, check_session, data):
+    def _validate_compile_data(self, data):
         text(data['title'], 120, 1)
         text(data['subtitle'], 240)
         text(data['body'], domain.MAX_BODY)
@@ -49,6 +49,31 @@ class LatexService:
             if frame is None:
                 raise ApiError()
             _visual_style(visual_style)
+        return format_options, frame, figures, visual_style, cover_image, frame_image, images, colors
+
+    async def compile_stateless(self, *, data):
+        format_options, frame, figures, visual_style, cover_image, frame_image, images, colors = (
+            self._validate_compile_data(data)
+        )
+        return await asyncio.to_thread(
+            self.compiler.compile,
+            data['title'],
+            data['subtitle'],
+            data['body'],
+            format_options,
+            frame,
+            figures,
+            visual_style,
+            cover_image,
+            frame_image,
+            images,
+            **({'figure_colors': colors} if colors is not None else {}),
+        )
+
+    async def compile_report(self, *, project_id: str, user, session, check_session, data):
+        format_options, frame, figures, visual_style, cover_image, frame_image, images, colors = (
+            self._validate_compile_data(data)
+        )
         session.execute(select(User).where(User.id == user.id).with_for_update()).scalar_one()
         scope = 'latex:' + user.id
         if session.scalar(select(func.count()).select_from(RateEvent).where(RateEvent.scope == scope, RateEvent.created_at > now() - timedelta(hours=1))) >= self.settings.latex_hourly_compiles:

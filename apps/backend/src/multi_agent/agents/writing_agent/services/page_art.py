@@ -39,8 +39,8 @@ LIMITS = {
     'cover': {'schema': 'CoverImage/v1', 'bytes': 1_000_000, 'mimes': ('image/jpeg', 'image/png')},
     'frame': {'schema': 'FrameImage/v1', 'bytes': 600_000, 'mimes': ('image/png',)},
 }
-MAX_SECTION_ILLUSTRATIONS = 12
-MAX_PAGE_ART_BYTES = 12_000_000
+MAX_SECTION_ILLUSTRATIONS = 20
+MAX_PAGE_ART_BYTES = 18_000_000
 SECTION_ILLUSTRATION_LIMITS = {
     'schema': 'SectionIllustration/v1',
     'bytes': 650_000,

@@ -14,10 +14,13 @@ import {
 import styles from './IdeWorkbench.module.css';
 
 export type IdeExportKind =
+  | 'export-pdf'
   | 'export-main-docx'
   | 'export-appendix-docx'
   | 'export-pptx'
   | 'export-latex'
+  | 'export-interactive-html'
+  | 'export-policy-brief'
   | 'export-bundle-zip'
   | 'export-backup-json';
 
@@ -47,6 +50,8 @@ type Props = {
   onToggleProblems: () => void;
   onOpenPreflight: () => void;
   onOpenServices: () => void;
+  byokActiveLabel?: string | null;
+  onOpenModelVault?: () => void;
   onExport: (kind: IdeExportKind) => void;
 };
 
@@ -76,6 +81,8 @@ export default function IdeStatusBar({
   onToggleProblems,
   onOpenPreflight,
   onOpenServices,
+  byokActiveLabel,
+  onOpenModelVault,
   onExport,
 }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -213,12 +220,17 @@ export default function IdeStatusBar({
 
         <button
           type="button"
+          data-testid="evix-model-vault-trigger"
           className={styles.statusItemBtn}
-          title="查看赛队算力余额与账号服务"
-          onClick={onOpenServices}
+          title={
+            byokActiveLabel
+              ? `已启用主权 BYOK 模型：${byokActiveLabel}（点击配置或切换）`
+              : '配置零入库自带模型 API / 本地 Ollama（BYOK 主权算力）'
+          }
+          onClick={onOpenModelVault ?? onOpenServices}
         >
           <Icon name="bolt" size={13} variant="duotone" />
-          <span>算力</span>
+          <span>{byokActiveLabel ? `算力 · ${byokActiveLabel}` : '算力'}</span>
         </button>
 
         <div className={styles.exportMenuWrap} ref={menuWrapRef}>
@@ -236,6 +248,16 @@ export default function IdeStatusBar({
           {menuOpen && (
             <div className={styles.exportMenu} role="menu" aria-label="终稿导出菜单">
               <div className={styles.exportMenuHead}>出版交付与工程备份</div>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="evix-export-pdf"
+                className={styles.exportMenuItem}
+                onClick={() => triggerExport('export-pdf')}
+              >
+                <span>XeLaTeX 印刷级终稿 PDF</span>
+                <span className={`${styles.exportFmtTag} ${styles.exportFmtPptx}`}>.pdf</span>
+              </button>
               <button
                 type="button"
                 role="menuitem"
@@ -266,10 +288,30 @@ export default function IdeStatusBar({
               <button
                 type="button"
                 role="menuitem"
+                data-testid="evix-export-interactive-html"
+                className={styles.exportMenuItem}
+                onClick={() => triggerExport('export-interactive-html')}
+              >
+                <span>交互式可溯源活论文</span>
+                <span className={`${styles.exportFmtTag} ${styles.exportFmtJson}`}>.html</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="evix-export-policy-brief"
+                className={styles.exportMenuItem}
+                onClick={() => triggerExport('export-policy-brief')}
+              >
+                <span>政企两页决策内参</span>
+                <span className={`${styles.exportFmtTag} ${styles.exportFmtDocx}`}>.html</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
                 className={styles.exportMenuItem}
                 onClick={() => triggerExport('export-latex')}
               >
-                <span>LaTeX 源码包</span>
+                <span>自包含 LaTeX 编译包</span>
                 <span className={`${styles.exportFmtTag} ${styles.exportFmtZip}`}>.zip</span>
               </button>
               <button

@@ -28,6 +28,7 @@ type Props = {
   onChange: (next: PrismOpticalConfig) => void;
   onInspectModel: (resultId: string) => void;
   onDispatchPrompt: (prompt: string) => void;
+  onRunSingleOperator?: (operatorId: string, label: string) => Promise<void> | void;
   onNotify?: (msg: string) => void;
 };
 
@@ -48,6 +49,7 @@ export default function IdePrismDock({
   onChange,
   onInspectModel,
   onDispatchPrompt,
+  onRunSingleOperator,
   onNotify,
 }: Props) {
   const [tab, setTab] = useState<PrismDockTabId>(initialTab);
@@ -365,6 +367,7 @@ export default function IdePrismDock({
               onDispatchPrompt(prompt);
               onClose();
             }}
+            onRunSingleOperator={onRunSingleOperator}
           />
         )}
 

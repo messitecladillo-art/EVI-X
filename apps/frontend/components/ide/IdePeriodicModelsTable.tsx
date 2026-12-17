@@ -15,6 +15,7 @@ type Props = {
   compact?: boolean;
   onInspectModel?: (resultId: string) => void;
   onDispatchPrompt?: (prompt: string) => void;
+  onRunSingleOperator?: (operatorId: string, label: string) => Promise<void> | void;
 };
 
 /** Crisp 4–5 char Chinese keycap legends so zero tiles ever truncate with ellipsis */
@@ -50,6 +51,23 @@ const KEYCAP_SHORT_LABEL: Readonly<Record<number, string>> = {
   29: '技术路线',
   30: '问卷结构',
   31: '施策矩阵',
+  32: '5折ROC',
+  33: 'Oster边界',
+  34: '缩尾稳健',
+  35: '重型中介',
+  36: '潜剖LPA',
+  37: 'BH-FDR',
+  38: '亚组森林',
+  39: 'PSM匹配',
+  40: '调节斜率',
+  41: 'HTMT热图',
+  42: 'fsQCA',
+  43: 'AIPW·E值',
+  44: '四向分解',
+  45: 'Uplift树',
+  46: 'KANO象限',
+  47: '剪影词云',
+  48: '红队盲审',
 };
 
 function matchResultForElement(
@@ -66,9 +84,11 @@ export default function IdePeriodicModelsTable({
   compact = false,
   onInspectModel,
   onDispatchPrompt,
+  onRunSingleOperator,
 }: Props) {
   const [familyFilter, setFamilyFilter] = useState<'all' | PeriodicFamilyId>('all');
-  const [selectedNum, setSelectedNum] = useState<number>(16);
+  const [selectedNum, setSelectedNum] = useState<number>(32);
+  const [runningOpId, setRunningOpId] = useState<string | null>(null);
 
   const enriched = useMemo(
     () =>
@@ -103,9 +123,14 @@ export default function IdePeriodicModelsTable({
         return styles.famNlp;
       case 'exhibit':
         return styles.famExhibit;
+      case 'robust':
+        return styles.famRobust;
+      case 'causal':
+        return styles.famCausal;
     }
   };
 
+  const totalModels = PERIODIC_EMPIRICAL_MODELS.length;
   const activeFamilyMeta = PERIODIC_FAMILIES.find(f => f.id === activeItem.el.family);
 
   return (
@@ -115,17 +140,21 @@ export default function IdePeriodicModelsTable({
     >
       <div className={styles.headRow}>
         <div>
-          <h3 className={styles.title}>31 阶实证模型元素周期表</h3>
+          <h3 className={styles.title}>{totalModels} 阶自适应实证模型元素周期表</h3>
           <p className={styles.sub}>
-            七大统计族系键帽阵列 · 当前已锁定 <strong>{lockedCount}/31</strong> 项实证快照
+            九大统计族系键帽阵列（31 阶本地 + 17 阶 Python 出版级重算子）· 当前已锁定{' '}
+            <strong>
+              {lockedCount}/{totalModels}
+            </strong>{' '}
+            项实证快照
           </p>
         </div>
         <div className={styles.coverageBox}>
           <span className={styles.coveragePill}>
-            {Math.round((lockedCount / 31) * 100)}% 点亮
+            {Math.round((lockedCount / totalModels) * 100)}% 点亮
           </span>
           <div className={styles.coverageBar} aria-hidden="true">
-            <span style={{ width: `${Math.round((lockedCount / 31) * 100)}%` }} />
+            <span style={{ width: `${Math.round((lockedCount / totalModels) * 100)}%` }} />
           </div>
         </div>
       </div>
@@ -138,7 +167,7 @@ export default function IdePeriodicModelsTable({
           className={familyFilter === 'all' ? styles.legendPillActive : styles.legendPill}
           onClick={() => setFamilyFilter('all')}
         >
-          全部 31 阶
+          全部 {totalModels} 阶
         </button>
         {PERIODIC_FAMILIES.map(f => (
           <button
@@ -191,10 +220,10 @@ export default function IdePeriodicModelsTable({
             type="button"
             data-testid="periodic-tile-run-all"
             className={`${styles.tile} ${styles.tileRunAll} ${familyFilter !== 'all' ? styles.tileDimmed : ''}`}
-            title="一键执行全套 31 阶实证计量与国赛规范成稿"
+            title={`一键执行全套 ${totalModels} 阶自适应实证计量与国赛规范成稿`}
             onClick={() =>
               onDispatchPrompt?.(
-                '@全流程成稿 请基于当前问卷数据依次执行全套 31 阶实证计量建模、原生矢量图绘制与规范成稿',
+                `@全流程成稿 请基于当前问卷数据依次执行全套 ${totalModels} 阶实证计量建模、Python 出版级矢量图绘制与规范成稿`,
               )
             }
           >
@@ -202,7 +231,7 @@ export default function IdePeriodicModelsTable({
               <span className={styles.runAllCode}>ALL</span>
               <span className={styles.runAllSpark} aria-hidden="true">✦</span>
             </span>
-            <span className={styles.runAllSymbol}>31阶</span>
+            <span className={styles.runAllSymbol}>{totalModels}阶</span>
             <span className={styles.runAllLabel}>一键全跑</span>
           </button>
         </div>
@@ -259,10 +288,31 @@ export default function IdePeriodicModelsTable({
               查看该模型矢量图与三线表 ↗
             </button>
           )}
+          {activeItem.el.pythonOperatorId && onRunSingleOperator && (
+            <button
+              type="button"
+              data-testid={`periodic-run-single-${activeItem.el.pythonOperatorId}`}
+              disabled={runningOpId !== null}
+              className={activeItem.matched ? styles.actionSecondary : styles.actionPrimary}
+              onClick={async () => {
+                const opId = activeItem.el.pythonOperatorId!;
+                setRunningOpId(opId);
+                try {
+                  await onRunSingleOperator(opId, activeItem.el.name);
+                } finally {
+                  setRunningOpId(null);
+                }
+              }}
+            >
+              {runningOpId === activeItem.el.pythonOperatorId
+                ? '正在运行 Python 单算子…'
+                : '⚡ 单算子重跑并热织入报告'}
+            </button>
+          )}
           {onDispatchPrompt && (
             <button
               type="button"
-              className={activeItem.matched ? styles.actionSecondary : styles.actionPrimary}
+              className={styles.actionSecondary}
               onClick={() => onDispatchPrompt(activeItem.el.promptHint)}
             >
               向助手下达此阶分析指令

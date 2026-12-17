@@ -37,6 +37,14 @@ CONTROLLED_NON_SESSION_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/reports/cover-assemble"),
         ("POST", "/api/reports/preflight-audit"),
         ("POST", "/api/reports/heavy-empirical-pack"),
+        ("POST", "/api/reports/run-single-operator"),
+        ("POST", "/api/reports/compile-pdf"),
+        ("POST", "/api/reports/jury-court-audit"),
+        ("POST", "/api/reports/defense-arena"),
+        ("POST", "/api/reports/policy-brief"),
+        ("POST", "/api/reports/byok-ping"),
+        ("POST", "/api/reports/byok-selection"),
+        ("POST", "/api/reports/byok-author"),
     }
 )
 # /api/session binds session_user(required=False) to inspect current login state safely.
@@ -136,6 +144,15 @@ def test_all_create_app_routes_enforce_session_auth_outside_explicit_allowlist()
             "/api/reports/wordcloud",
             "/api/reports/cover-assemble",
             "/api/reports/preflight-audit",
+            "/api/reports/heavy-empirical-pack",
+            "/api/reports/run-single-operator",
+            "/api/reports/compile-pdf",
+            "/api/reports/jury-court-audit",
+            "/api/reports/defense-arena",
+            "/api/reports/policy-brief",
+            "/api/reports/byok-ping",
+            "/api/reports/byok-selection",
+            "/api/reports/byok-author",
         ):
             res = client.post(stateless_path, json={}, headers={"sec-fetch-site": "cross-site"})
             assert res.status_code == 403

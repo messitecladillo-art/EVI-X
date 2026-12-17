@@ -18,7 +18,7 @@ export interface HeavyEmpiricalResultPayload {
   id: string;
   method: string;
   title: string;
-  chapterTarget: 'ch4' | 'ch5' | string;
+  chapterTarget: 'ch2' | 'ch4' | 'ch5' | 'ch6' | string;
   n: number;
   total: number;
   headers: string[];
@@ -121,6 +121,113 @@ export async function fetchBackendHeavyEmpiricalPack(params: {
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'fetch_failed';
     return { ok: false, reason: msg.slice(0, 80) };
+  }
+}
+
+export async function fetchBackendSilhouetteWordcloud(params: {
+  frequencies: Record<string, number>;
+  topic: string;
+  palette?: readonly string[];
+  resultId?: string;
+  resultHash: string;
+  note?: string;
+  backendOrigin?: string;
+  signal?: AbortSignal;
+}): Promise<SectionIllustration | null> {
+  if (typeof fetch !== 'function') return null;
+  const entries = Object.entries(params.frequencies).filter(
+    ([word, weight]) => word.trim().length > 0 && Number.isFinite(weight) && weight > 0,
+  );
+  if (entries.length < 4) return null;
+
+  const origin = (params.backendOrigin ?? '').replace(/\/+$/, '');
+  if (!origin && typeof window === 'undefined') return null;
+
+  const timeout =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(25_000)
+      : undefined;
+  const mergedSignal =
+    params.signal && timeout && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([params.signal, timeout])
+      : params.signal ?? timeout;
+
+  try {
+    const res = await fetch(`${origin}/api/reports/wordcloud`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        frequencies: Object.fromEntries(entries.slice(0, 80)),
+        topic: params.topic.slice(0, 180),
+        pairedBar: true,
+        ...(params.palette?.length ? { palette: [...params.palette] } : {}),
+        id: 'ill-py-silhouette-wordcloud',
+        resultId: params.resultId ?? 'ide-open-wordcloud',
+        note: params.note ?? '开放文本主题意象剪影双轴词云与 Top12 频次对比图（Python 出版级渲染）',
+      }),
+      signal: mergedSignal,
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { illustration?: Record<string, unknown> };
+    const raw = json?.illustration;
+    if (!raw || typeof raw !== 'object') return null;
+    return parseSectionIllustration({
+      schema: 'SectionIllustration/v1',
+      id: typeof raw.id === 'string' && raw.id ? raw.id : 'ill-py-silhouette-wordcloud',
+      resultId: params.resultId ?? 'ide-open-wordcloud',
+      resultHash: params.resultHash,
+      mime: raw.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png',
+      data: String(raw.data ?? ''),
+      widthPx: Number(raw.widthPx ?? 1400),
+      heightPx: Number(raw.heightPx ?? 680),
+      note:
+        typeof raw.note === 'string' && raw.note
+          ? raw.note
+          : '开放文本主题意象剪影双轴词云与 Top12 频次对比图',
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function runSingleBackendHeavyOperator(params: {
+  csvText: string;
+  operatorId: string;
+  topic?: string;
+  palette?: readonly string[];
+  params?: Record<string, unknown>;
+  backendOrigin?: string;
+  signal?: AbortSignal;
+}): Promise<HeavyPackFetchOutcome> {
+  if (typeof fetch !== 'function') return { ok: false, reason: 'no_fetch' };
+  const cleanCsv = (params.csvText || '').trim();
+  if (!cleanCsv) return { ok: false, reason: 'empty_csv' };
+  const origin = (params.backendOrigin ?? '').replace(/\/+$/, '');
+  if (!origin && typeof window === 'undefined') return { ok: false, reason: 'node_no_origin' };
+
+  try {
+    const res = await fetch(`${origin}/api/reports/run-single-operator`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        csvText: cleanCsv,
+        operatorId: params.operatorId,
+        topic: (params.topic ?? '').slice(0, 180),
+        ...(params.palette?.length ? { palette: [...params.palette] } : {}),
+        ...(params.params ? { params: params.params } : {}),
+      }),
+      signal: params.signal,
+    });
+    if (!res.ok) return { ok: false, reason: `http_${res.status}` };
+    const json = (await res.json()) as Partial<HeavyEmpiricalPackResponse>;
+    if (json?.schema !== 'HeavyEmpiricalPack/v1' || !Array.isArray(json.heavyResults) || json.heavyResults.length === 0) {
+      return { ok: false, reason: 'empty_pack' };
+    }
+    return { ok: true, pack: json as HeavyEmpiricalPackResponse };
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message.slice(0, 80) : 'fetch_failed' };
   }
 }
 
@@ -285,7 +392,8 @@ export async function weaveHeavyEmpiricalIntoReport(params: {
     resultHashById.set(snap.id, snap.resultHash);
   }
 
-  const existingIllustrations = [...(report.illustrations ?? [])];
+  const incomingIllResultIds = new Set((pack.illustrations ?? []).map(i => i.resultId));
+  const existingIllustrations = (report.illustrations ?? []).filter(i => !incomingIllResultIds.has(i.resultId));
   const existingIllResultIds = new Set(existingIllustrations.map(i => i.resultId));
   const addedIllustrations: SectionIllustration[] = [];
   const attachedIllIds = new Set<string>();
@@ -320,28 +428,73 @@ export async function weaveHeavyEmpiricalIntoReport(params: {
   const newIdSet = new Set(addedResults.map(r => r.id));
   const mergedResults = [...existingResults.filter(r => !newIdSet.has(r.id)), ...addedResults];
 
-  const ch4Items = pack.heavyResults.filter(r => r.chapterTarget !== 'ch5');
+  const ch2Items = pack.heavyResults.filter(r => r.chapterTarget === 'ch2');
+  const ch4Items = pack.heavyResults.filter(r => r.chapterTarget === 'ch4' || !['ch2', 'ch5', 'ch6'].includes(r.chapterTarget));
   const ch5Items = pack.heavyResults.filter(r => r.chapterTarget === 'ch5');
+  const ch6Items = pack.heavyResults.filter(r => r.chapterTarget === 'ch6');
   const milestoneSentence = formatMilestoneSummary(pack);
 
+  const dedupeBlocksById = (blocks: ReportBlock[]): ReportBlock[] => {
+    const seen = new Set<string>();
+    const out: ReportBlock[] = [];
+    for (const b of blocks) {
+      if (seen.has(b.id)) continue;
+      seen.add(b.id);
+      out.push(b);
+    }
+    return out;
+  };
+
+  const isOwnedByItems = (b: ReportBlock, items: readonly HeavyEmpiricalResultPayload[]): boolean =>
+    items.some(
+      i =>
+        b.evidenceId === i.id ||
+        b.id === `blk-py-p-${i.id}` ||
+        b.id === `blk-py-tbl-${i.id}` ||
+        b.id === `blk-py-fig-${i.id}`,
+    );
+
   const nextSections = report.report.map(sec => {
+    if (sec.id === 'section-sample' && ch2Items.length > 0) {
+      const base = ensureSectionBlocks(sec);
+      const filteredBlocks = (base.blocks ?? []).filter(
+        b => !b.id.startsWith('blk-py-heading-ch2') && !isOwnedByItems(b, ch2Items),
+      );
+      const pyBlocks = buildPythonSubBlocks(
+        ch2Items,
+        attachedIllIds,
+        '为进一步核验问卷量表构念的聚合与区分效度边界，并全景披露数据质控漏斗流转细节，本研究补充测量学效度矩阵与清洗质控核验。',
+      );
+      return { ...base, blocks: dedupeBlocksById([...filteredBlocks, ...pyBlocks]) };
+    }
+
     if (sec.id === 'section-drivers' && ch4Items.length > 0) {
       const base = ensureSectionBlocks(sec);
-      const filteredBlocks = (base.blocks ?? []).filter(b => !b.id.startsWith('blk-py-'));
+      const isFullPack = pack.heavyResults.length >= 3;
+      const filteredBlocks = (base.blocks ?? []).filter(b =>
+        isFullPack
+          ? !b.id.startsWith('blk-py-')
+          : !b.id.startsWith('blk-py-heading-ch4') && !isOwnedByItems(b, ch4Items),
+      );
       const pyBlocks = buildPythonSubBlocks(
         ch4Items,
         attachedIllIds,
-        '单一线性回归与静态横截面切片尚未触及全部方法论拷问。为从样本外预测区分力、未观测混淆抵御边界、缩尾极端值敏感性、多重检验假阳性控制与协变量匹配平衡五个维度构筑防御线，本研究进一步执行高阶计量与多模型交叉验证压力测试。',
+        '单一线性回归与静态横截面切片尚未触及全部方法论拷问。为从样本外预测区分力、未观测混淆抵御边界、缩尾极端值敏感性、多重检验假阳性控制、构型路径与协变量匹配平衡等维度构筑防御线，本研究进一步执行高阶计量与多模型交叉验证压力测试。',
       );
       return {
         ...base,
-        blocks: [...filteredBlocks, ...pyBlocks],
+        blocks: dedupeBlocksById([...filteredBlocks, ...pyBlocks]),
       };
     }
 
     if (sec.id === 'section-segments' && ch5Items.length > 0) {
       const base = ensureSectionBlocks(sec);
-      const filteredBlocks = (base.blocks ?? []).filter(b => !b.id.startsWith('blk-py-'));
+      const isFullPack = pack.heavyResults.length >= 3;
+      const filteredBlocks = (base.blocks ?? []).filter(b =>
+        isFullPack
+          ? !b.id.startsWith('blk-py-')
+          : !b.id.startsWith('blk-py-heading-ch5') && !isOwnedByItems(b, ch5Items),
+      );
       const pyBlocks = buildPythonSubBlocks(
         ch5Items,
         attachedIllIds,
@@ -349,37 +502,41 @@ export async function weaveHeavyEmpiricalIntoReport(params: {
       );
       return {
         ...base,
-        blocks: [...filteredBlocks, ...pyBlocks],
+        blocks: dedupeBlocksById([...filteredBlocks, ...pyBlocks]),
       };
     }
 
-    if (sec.id === 'section-action' && milestoneSentence) {
-      if (sec.blocks && sec.blocks.length > 0) {
-        const filtered = sec.blocks.filter(b => b.id !== 'blk-py-action-defense');
-        return {
-          ...sec,
-          blocks: [
-            ...filtered,
-            {
-              id: 'blk-py-action-defense',
-              kind: 'paragraph' as const,
-              text: sanitizeAwardAcademicProse(
-                `${milestoneSentence}在方法论边界上，本研究全部高阶模型均在横截面观测与可观测特征条件可忽略性假设下解读，未作跨期绝对因果外推，后续建议结合多期追踪面板与随机化试点评估动态净效应。`,
-              ),
-              evidenceId: '',
-              valueColumn: 0,
-            },
-          ],
-        };
+    if (sec.id === 'section-action' && (milestoneSentence || ch6Items.length > 0)) {
+      const base = ensureSectionBlocks(sec);
+      let nextBlocks = (base.blocks ?? []).filter(
+        b =>
+          b.id !== 'blk-py-action-defense' &&
+          !b.id.startsWith('blk-py-heading-ch6') &&
+          !isOwnedByItems(b, ch6Items),
+      );
+      if (ch6Items.length > 0) {
+        const ch6Blocks = buildPythonSubBlocks(
+          ch6Items,
+          attachedIllIds,
+          '为避免“一刀切”式普惠投放造成政策与运营预算错配，本研究引入诚实异质性增益策略树（Honest Uplift Qini），按增量边际响应排序测算精准干预的预算优先顺序。',
+        );
+        nextBlocks = [...nextBlocks, ...ch6Blocks];
       }
-      if (!sec.body.includes('交叉验证与稳健性复核进一步表明')) {
-        return {
-          ...sec,
-          body: `${sec.body.trim()}\n\n${sanitizeAwardAcademicProse(
-            `${milestoneSentence}在方法论边界上，本研究全部高阶模型均在横截面观测与可观测特征条件可忽略性假设下解读，未作跨期绝对因果外推，后续建议结合多期追踪面板与随机化试点评估动态净效应。`,
-          )}`,
-        };
+      if (milestoneSentence) {
+        nextBlocks = [
+          ...nextBlocks,
+          {
+            id: 'blk-py-action-defense',
+            kind: 'paragraph' as const,
+            text: sanitizeAwardAcademicProse(
+              `${milestoneSentence}在方法论边界上，本研究全部高阶模型均在横截面观测与可观测特征条件可忽略性假设下解读，未作跨期绝对因果外推，后续建议结合多期追踪面板与随机化试点评估动态净效应。`,
+            ),
+            evidenceId: '',
+            valueColumn: 0,
+          },
+        ];
       }
+      return { ...base, blocks: dedupeBlocksById(nextBlocks) };
     }
 
     if (sec.id === 'section-abstract' && milestoneSentence && sec.body && !sec.body.includes('交叉验证与稳健性复核进一步表明')) {

@@ -12,7 +12,6 @@ import CaliperSeal from '@/components/motion/CaliperSeal';
 import type { WorkbenchPanel } from '@/components/workbench/nav-context';
 import type { ArtifactRecord } from '@/lib/agent/artifact-library';
 import {
-  applyReportFrame,
   parseEditorContent,
   sectionProseText,
   type EditorContent,
@@ -45,9 +44,17 @@ const LatexWorkbench = dynamic(() => import('@/components/editors/LatexWorkbench
   ssr: false,
   loading: () => <p role="status" className={styles.paneInnerPad}>正在载入 CTeX 排版编辑器…</p>,
 });
-const ReportFramePanel = dynamic(() => import('@/components/editors/ReportFramePanel'), {
+const IdeCoverFrameStudio = dynamic(() => import('./IdeCoverFrameStudio'), {
   ssr: false,
-  loading: () => <p role="status" className={styles.paneInnerPad}>正在载入页框与配色设置…</p>,
+  loading: () => <p role="status" className={styles.paneInnerPad}>正在载入封面装帧与透明 A4 页框工坊…</p>,
+});
+const IdeJuryCourtPanel = dynamic(() => import('./IdeJuryCourtPanel'), {
+  ssr: false,
+  loading: () => <p role="status" className={styles.paneInnerPad}>正在载入国赛红队盲审法庭…</p>,
+});
+const IdeDefenseArenaTab = dynamic(() => import('./IdeDefenseArenaTab'), {
+  ssr: false,
+  loading: () => <p role="status" className={styles.paneInnerPad}>正在载入总决赛靶向答辩攻防竞技场…</p>,
 });
 const ReferencesPanel = dynamic(() => import('@/components/editors/ReferencesPanel'), {
   ssr: false,
@@ -121,6 +128,9 @@ type Props = {
   onPaperSelectionAction: (selection: PaperSelectionAction) => void;
   onCatalogEvidenceJump: (targetAttr: 'xref' | 'cite', targetId: string) => void;
   onDeepExpandReport: () => void;
+  estimatedPages?: number;
+  onStageAutoHealReport?: (nextReport: EditorContent, labels: string[]) => void;
+  onRunSingleOperator?: (operatorId: string, label: string) => Promise<void> | void;
   prismConfig?: PrismOpticalConfig;
 };
 
@@ -269,6 +279,9 @@ export default function IdeEditorCanvas({
   onPaperSelectionAction,
   onCatalogEvidenceJump,
   onDeepExpandReport,
+  estimatedPages = 35,
+  onStageAutoHealReport,
+  onRunSingleOperator,
   prismConfig = DEFAULT_PRISM_CONFIG,
 }: Props) {
   const [reportViewMode, setReportViewMode] = useState<'paper' | 'studio' | 'paper-diff'>('paper');
@@ -479,24 +492,11 @@ export default function IdeEditorCanvas({
     if (tab.kind === 'page-art') {
       return (
         <div className={styles.paneInnerPad}>
-          <ReportFramePanel
-            frame={report.reportFrame}
+          <IdeCoverFrameStudio
+            report={report}
             visualStyle={visualStyle}
-            reviewer={reviewerName}
-            onApply={frame => {
-              try {
-                onUpdateReport(applyReportFrame(report, frame));
-              } catch {
-                /* Keep existing frame on validation error */
-              }
-            }}
-            onPalette={style => {
-              try {
-                onUpdateReport(parseEditorContent({ ...report, version: 3, visualStyle: style }));
-              } catch {
-                onUpdateReport({ ...report, version: 3, visualStyle: style });
-              }
-            }}
+            reviewerName={reviewerName}
+            onUpdateReport={onUpdateReport}
           />
         </div>
       );
@@ -556,7 +556,42 @@ export default function IdeEditorCanvas({
           initialResultId={tab.anchor ?? null}
           onJumpToSection={sectionId => onOpenSection(sectionId)}
           onDispatchPrompt={onRunPrompt}
+          onRunSingleOperator={onRunSingleOperator}
         />
+      );
+    }
+
+    if (tab.kind === 'defense') {
+      return (
+        <div className={styles.paneInnerPad}>
+          <IdeDefenseArenaTab
+            report={report}
+            questionnaire={design}
+            onOpenSection={onOpenSection}
+          />
+          {panels.defense}
+        </div>
+      );
+    }
+
+    if (tab.kind === 'export-bundle') {
+      return (
+        <div className={styles.paneInnerPad}>
+          <IdeJuryCourtPanel
+            report={report}
+            questionnaire={design}
+            estimatedPages={estimatedPages}
+            onOpenSection={onOpenSection}
+            onStageAutoHeal={(nextReport, labels) => {
+              if (onStageAutoHealReport) {
+                onStageAutoHealReport(nextReport, labels);
+              } else {
+                onUpdateReport(nextReport, `红队自愈已修复 ${labels.length} 项`);
+              }
+            }}
+          />
+          {panels.preflight}
+        </div>
       );
     }
 

@@ -56,9 +56,11 @@ import {
   isLocalFolderSyncSupported,
   LocalFolderSyncController,
   pickLocalDirectoryHandle,
+  serializeSurveyTableToCsv,
 } from '@/lib/ide/local-folder-sync';
 import {
   applySingleFileChangeToSnapshot,
+  computeWorkspaceChangeSet,
   findPinnedShelfEntry,
   IDE_ARTIFACT_SHELF_PATH,
   IDE_LIBRARY_PATHS,
@@ -93,6 +95,10 @@ import {
 } from '@/lib/report-benchmark';
 import { reportPart } from '@/lib/report-format';
 import { verifyResearchQuality, type ResearchQuality } from '@/lib/research-quality';
+import {
+  getActiveSovereignByok,
+  type SovereignByokConfig,
+} from '@/lib/ide/sovereign-model-store';
 import IdeActivityBar, { type LeftDockView } from './IdeActivityBar';
 import IdeAgentPane, { type IdeChatMessage } from './IdeAgentPane';
 import IdeCommandPalette from './IdeCommandPalette';
@@ -104,6 +110,7 @@ import styles from './IdeWorkbench.module.css';
 
 const IdePrismDock = dynamic(() => import('./IdePrismDock'), { ssr: false });
 const IdePrismRippleCanvas = dynamic(() => import('./IdePrismRippleCanvas'), { ssr: false });
+const IdeModelVaultPopover = dynamic(() => import('./IdeModelVaultPopover'), { ssr: false });
 
 const DIFF_REVIEW_PATH = '__ide__/diff-review';
 const SERVICES_PATH = '__ide__/services';
@@ -329,9 +336,15 @@ export default function IdeWorkbenchShell() {
   const [problemsOpen, setProblemsOpen] = useState(false);
   const [tabsState, setTabsState] = useState<IdeTabsState>(() => createInitialTabsState());
 
-  // Command palette state
+  // Command palette & Sovereign BYOK Model Vault state
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteInitialQuery, setPaletteInitialQuery] = useState('');
+  const [modelVaultOpen, setModelVaultOpen] = useState(false);
+  const [sovereignByok, setSovereignByok] = useState<SovereignByokConfig | null>(null);
+
+  useEffect(() => {
+    setSovereignByok(getActiveSovereignByok());
+  }, []);
 
   // Agent stream & staged ChangeSet state
   const [messages, setMessages] = useState<IdeChatMessage[]>([]);
@@ -723,15 +736,53 @@ export default function IdeWorkbenchShell() {
     async (kind: IdeExportKind) => {
       if (exportingLabel) return;
       const labels: Record<IdeExportKind, string> = {
+        'export-pdf': 'XeLaTeX 印刷终稿 PDF',
         'export-main-docx': 'Word 正本卷',
         'export-appendix-docx': '独立附录卷',
         'export-pptx': '路演演示稿',
-        'export-latex': 'LaTeX 源码包',
+        'export-interactive-html': '交互式可溯源活论文',
+        'export-policy-brief': '政企两页决策内参',
+        'export-latex': '自包含 LaTeX 编译包',
         'export-bundle-zip': '第十七届双卷交付包',
         'export-backup-json': '工程备份',
       };
       setExportingLabel(labels[kind]);
       try {
+        if (kind === 'export-pdf') {
+          const [{ compileFinalPdfViaBackend }, { downloadBlob }] = await Promise.all([
+            import('@/lib/ide/pdf-export-client'),
+            import('@/lib/editor-export'),
+          ]);
+          const compiled = await compileFinalPdfViaBackend(report);
+          downloadBlob(compiled.pdfBlob, compiled.filename);
+          const mb = (compiled.byteSize / (1024 * 1024)).toFixed(2);
+          showToast(`已通过 XeLaTeX 编译导出印刷终稿 ${compiled.filename}（${mb} MB）。`);
+          return;
+        }
+        if (kind === 'export-interactive-html') {
+          const [{ buildInteractiveLivePaperHtml }, { downloadBlob, fileName }] = await Promise.all([
+            import('@/lib/ide/interactive-paper-exporter'),
+            import('@/lib/editor-export'),
+          ]);
+          const html = await buildInteractiveLivePaperHtml(report);
+          const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+          const safe = fileName(report.title || '实证研究报告');
+          downloadBlob(blob, `${safe}_交互活论文.html`);
+          showToast('已导出单文件交互式可溯源活论文 (.html)，离线打开即可核验 SHA-256 证据回执。');
+          return;
+        }
+        if (kind === 'export-policy-brief') {
+          const [{ fetchAndBuildPolicyBriefHtml }, { downloadBlob, fileName }] = await Promise.all([
+            import('@/lib/ide/interactive-paper-exporter'),
+            import('@/lib/editor-export'),
+          ]);
+          const brief = await fetchAndBuildPolicyBriefHtml(report);
+          const blob = new Blob([brief.html], { type: 'text/html;charset=utf-8' });
+          const safe = fileName(report.title || '政企决策内参');
+          downloadBlob(blob, `${safe}_政企两页内参.html`);
+          showToast('已导出政企两页决策内参 (.html)，支持一键打印或另存 A4 PDF。');
+          return;
+        }
         if (kind === 'export-backup-json') {
           const { downloadBlob, fileName } = await import('@/lib/editor-export');
           const blob = new Blob([JSON.stringify(report, null, 2)], {
@@ -761,22 +812,13 @@ export default function IdeWorkbenchShell() {
           return;
         }
         if (kind === 'export-latex') {
-          const [{ generateLatexBody, latexCompileInput, previewLatexSource }, { default: JSZip }, { downloadBlob, fileName }] =
-            await Promise.all([
-              import('@/lib/latex-report'),
-              import('jszip'),
-              import('@/lib/editor-export'),
-            ]);
-          const withTex: EditorContent = report.latex
-            ? report
-            : { ...report, latex: { version: 1, body: generateLatexBody(report), reportHash: '0'.repeat(64) } };
-          const compiled = previewLatexSource(latexCompileInput(withTex));
-          const zip = new JSZip();
-          const safe = fileName(report.title || '研究报告');
-          zip.file(`${safe}.tex`, compiled.source);
-          const blob = await zip.generateAsync({ type: 'blob' });
-          downloadBlob(blob, `${safe}-LaTeX.zip`);
-          showToast('已导出 LaTeX 源码压缩包 (.zip)。');
+          const [{ buildSelfContainedLatexZip }, { downloadBlob }] = await Promise.all([
+            import('@/lib/ide/pdf-export-client'),
+            import('@/lib/editor-export'),
+          ]);
+          const pkg = await buildSelfContainedLatexZip(report);
+          downloadBlob(pkg.blob, pkg.filename);
+          showToast(`已导出自包含 LaTeX 编译包（含 ${pkg.imageCount} 张图资源与一键脚本）。`);
           return;
         }
         if (kind === 'export-bundle-zip') {
@@ -793,6 +835,33 @@ export default function IdeWorkbenchShell() {
       }
     },
     [exportingLabel, report, design, showToast],
+  );
+
+  const handleStageAutoHealReport = useCallback(
+    (nextReport: EditorContent, labels: string[]) => {
+      const candidate: IdeProjectSnapshot = { ...currentSnapshot, report: nextReport };
+      const changeSet = computeWorkspaceChangeSet(currentSnapshot, candidate);
+      if (changeSet.totalChanged === 0) {
+        showToast('红队自愈检查完成：当前正文暂无差异需要应用。');
+        return;
+      }
+      setStagedChange({
+        messageId: `autoheal-${Date.now()}`,
+        changeSet,
+        candidate,
+        acceptedPaths: new Set(),
+        focusPath: changeSet.files[0]?.path,
+      });
+      setTabsState(prev =>
+        openTab(
+          prev,
+          { path: DIFF_REVIEW_PATH, name: '变更审阅 (Diff)', kind: 'diff-review' },
+          { pin: true },
+        ),
+      );
+      showToast(`已生成红队自愈 Diff（修复 ${labels.length} 类问题），审阅后即可一键接受。`);
+    },
+    [currentSnapshot, openPath, showToast],
   );
 
   // Command palette items & handler
@@ -966,6 +1035,51 @@ export default function IdeWorkbenchShell() {
       }
     },
     [setLiveReport, flushSnapshotToMountedFolder, showToast],
+  );
+
+  const handleRunSingleOperator = useCallback(
+    async (operatorId: string, label: string) => {
+      if (!dataset?.table || dataset.table.rows.length < 4) {
+        showToast('请先上传或导入有效问卷 CSV 数据后再运行 Python 单算子。');
+        return;
+      }
+      showToast(`正在调用 Python 重算子「${label}」并渲染 180 DPI 出版级矢量图…`);
+      try {
+        const [{ runSingleBackendHeavyOperator, weaveHeavyEmpiricalIntoReport }, { selectDomainVisualPreset }] =
+          await Promise.all([
+            import('@/lib/ide/heavy-empirical-client'),
+            import('@/lib/ide/report-visual-packager'),
+          ]);
+        const preset = selectDomainVisualPreset('', report.title || '');
+        const palette = report.figurePalette
+          ? [report.figurePalette.primary, report.figurePalette.secondary, report.figurePalette.opposite]
+          : preset.pythonPalette;
+        const outcome = await runSingleBackendHeavyOperator({
+          csvText: serializeSurveyTableToCsv(dataset.table),
+          operatorId,
+          topic: report.title || '',
+          palette,
+        });
+        if (!outcome.ok) {
+          showToast(`单算子「${label}」暂未运行（${outcome.reason}）：请确认数据集具备该模型所需变量。`);
+          return;
+        }
+        const woven = await weaveHeavyEmpiricalIntoReport({
+          report,
+          pack: outcome.pack,
+          sourceName: dataset.name || '实证调研样本.csv',
+          sourceHash: dataset.sourceHash || '0'.repeat(64),
+          classification: 'user_provided',
+        });
+        handleUpdateReport(woven.report, `单算子「${label}」已重跑并热织入报告`);
+        showToast(
+          `已完成单算子「${label}」计算（新增 ${woven.addedResults.length} 项模型与 ${woven.addedIllustrations.length} 幅 180 DPI 插图），已热织入正文与台账。`,
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : `单算子「${label}」运行失败。`);
+      }
+    },
+    [dataset, report, handleUpdateReport, showToast],
   );
 
   const handlePullLocalFolder = useCallback(
@@ -2153,6 +2267,9 @@ export default function IdeWorkbenchShell() {
                 onDiscardDiff={handleDiscardDiff}
                 lockedSectionIds={lockedSectionIds}
                 onToggleLockSection={handleToggleLockSection}
+                estimatedPages={estimatedPages}
+                onStageAutoHealReport={handleStageAutoHealReport}
+                onRunSingleOperator={handleRunSingleOperator}
                 paperAnnotations={paperAnnotations}
                 onPaperSelectionAction={handlePaperSelectionAction}
                 onCatalogEvidenceJump={handleCatalogEvidenceJump}
@@ -2260,9 +2377,25 @@ export default function IdeWorkbenchShell() {
             onToggleProblems={() => setProblemsOpen(v => !v)}
             onOpenPreflight={() => openPath(VIRTUAL_FILE_PATHS.exportBundle, { pin: true })}
             onOpenServices={() => openSystemTab('services')}
+            byokActiveLabel={sovereignByok?.model ?? null}
+            onOpenModelVault={() => setModelVaultOpen(true)}
             onExport={kind => {
               void handleExport(kind);
             }}
+          />
+
+          <IdeModelVaultPopover
+            open={modelVaultOpen}
+            onClose={() => setModelVaultOpen(false)}
+            onChanged={cfg => {
+              setSovereignByok(cfg);
+              showToast(
+                cfg
+                  ? `已启用主权 BYOK 算力：${cfg.label}（零数据库入库）`
+                  : '已清除会话内自带 API Key。',
+              );
+            }}
+            onOpenHostedServices={() => openSystemTab('services')}
           />
 
           {paletteOpen && (
@@ -2291,6 +2424,7 @@ export default function IdeWorkbenchShell() {
                 setComposerDraftSeed({ id: Date.now(), text: prompt });
                 focusAgentComposer();
               }}
+              onRunSingleOperator={handleRunSingleOperator}
               onNotify={showToast}
             />
           )}

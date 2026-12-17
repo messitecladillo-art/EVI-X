@@ -146,6 +146,14 @@
   --fam-color: #059669;
 }
 
+.famRobust {
+  --fam-color: #b45309;
+}
+
+.famCausal {
+  --fam-color: #9333ea;
+}
+
 /* Recessed Sculpted Mechanical Keyboard Chassis */
 .keycapDeck {
   padding: 12px 12px 15px;
