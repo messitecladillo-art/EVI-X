@@ -110,10 +110,17 @@ export async function fetchBackendJuryCourtAudit(params: {
 
 const ZERO_P_RE = /\b([pP])\s*=\s*0\.000\b/gu;
 const SCHOOL_NAME_LEAK_RE = /([\u4e00-\u9fa5]{2,8}(?:大学|学院|理工|师范|财大|政法))(?!生|毕业生|群体|在校|校园)/gu;
+const RAW_MD_BOLD_RE = /\*\*([^*\n]{1,80})\*\*/gu;
+const LOW_OSTER_OVERCLAIM_RE = /(\|δ\*?\|\s*=\s*0\.\d+)(?![^。！？\n]{0,40}(?:低于\s*1|未达\s*1|对未观测混淆较为敏感))/gu;
 
 function healParagraphText(raw: string): { next: string; changed: boolean } {
   let out = sanitizeAwardAcademicProse(raw);
   out = out.replace(ZERO_P_RE, '$1 < .001');
+  out = out.replace(RAW_MD_BOLD_RE, '$1');
+  out = out.replace(
+    LOW_OSTER_OVERCLAIM_RE,
+    '$1（低于 1.0 安全线，表明对未观测混淆较为敏感、未能通过 Oster 稳健门槛，须审慎限定为横截面条件关联）',
+  );
   // Mask accidental specific school names while keeping generic phrases like 大学生/高校毕业生 intact
   out = out.replace(SCHOOL_NAME_LEAK_RE, (match) => {
     if (/^(?:全国|高校|在校|普通|重点|本省|本地|某|双一流|应用型)/u.test(match)) return match;

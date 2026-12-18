@@ -56,6 +56,10 @@ const IdeDefenseArenaTab = dynamic(() => import('./IdeDefenseArenaTab'), {
   ssr: false,
   loading: () => <p role="status" className={styles.paneInnerPad}>正在载入总决赛靶向答辩攻防竞技场…</p>,
 });
+const IdeSlidesDeckStudio = dynamic(() => import('./IdeSlidesDeckStudio'), {
+  ssr: false,
+  loading: () => <p role="status" className={styles.paneInnerPad}>正在载入 16:9 总决赛 10 页路演幻灯片工坊…</p>,
+});
 const ReferencesPanel = dynamic(() => import('@/components/editors/ReferencesPanel'), {
   ssr: false,
   loading: () => <p role="status" className={styles.paneInnerPad}>正在载入参考文献库…</p>,
@@ -131,6 +135,8 @@ type Props = {
   estimatedPages?: number;
   onStageAutoHealReport?: (nextReport: EditorContent, labels: string[]) => void;
   onRunSingleOperator?: (operatorId: string, label: string) => Promise<void> | void;
+  onExportPptx?: () => void;
+  onOpenDefense?: () => void;
   prismConfig?: PrismOpticalConfig;
 };
 
@@ -282,6 +288,8 @@ export default function IdeEditorCanvas({
   estimatedPages = 35,
   onStageAutoHealReport,
   onRunSingleOperator,
+  onExportPptx,
+  onOpenDefense,
   prismConfig = DEFAULT_PRISM_CONFIG,
 }: Props) {
   const [reportViewMode, setReportViewMode] = useState<'paper' | 'studio' | 'paper-diff'>('paper');
@@ -558,6 +566,19 @@ export default function IdeEditorCanvas({
           onDispatchPrompt={onRunPrompt}
           onRunSingleOperator={onRunSingleOperator}
         />
+      );
+    }
+
+    if (tab.kind === 'slides') {
+      return (
+        <div className={styles.paneInnerPad}>
+          <IdeSlidesDeckStudio
+            report={report}
+            onUpdateReport={onUpdateReport}
+            onExportPptx={onExportPptx}
+            onOpenDefense={onOpenDefense}
+          />
+        </div>
       );
     }
 

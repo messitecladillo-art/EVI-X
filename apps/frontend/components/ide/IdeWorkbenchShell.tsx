@@ -822,11 +822,55 @@ export default function IdeWorkbenchShell() {
           return;
         }
         if (kind === 'export-bundle-zip') {
-          const { downloadCompetitionSubmissionZip } = await import(
-            '@/lib/competition-submission-bundle'
+          const [
+            { buildCompetitionSubmissionZip },
+            { default: JSZip },
+            { downloadBlob },
+            { buildInteractiveLivePaperHtml, fetchAndBuildPolicyBriefHtml },
+            { compileFinalPdfViaBackend },
+          ] = await Promise.all([
+            import('@/lib/competition-submission-bundle'),
+            import('jszip'),
+            import('@/lib/editor-export'),
+            import('@/lib/ide/interactive-paper-exporter'),
+            import('@/lib/ide/pdf-export-client'),
+          ]);
+          const bundle = await buildCompetitionSubmissionZip(report, { questionnaire: design });
+          const zip = await JSZip.loadAsync(bundle.zipBlob);
+          const extras: string[] = [];
+
+          // Embed standalone Interactive Live Paper HTML
+          try {
+            const liveHtml = await buildInteractiveLivePaperHtml(report);
+            zip.file('05_交互式可溯源活论文.html', liveHtml);
+            extras.push('交互活论文');
+          } catch {
+            // keep base bundle intact
+          }
+
+          // Embed 2-Page Executive Policy Brief HTML (stateless backend)
+          try {
+            const brief = await fetchAndBuildPolicyBriefHtml(report);
+            zip.file('06_政企两页决策内参.html', brief.html);
+            extras.push('政企两页内参');
+          } catch {
+            // keep base bundle intact
+          }
+
+          // Embed real compiled XeLaTeX PDF if backend TeX engine responds
+          try {
+            const compiled = await compileFinalPdfViaBackend(report);
+            zip.file('00_参赛报告印刷终稿.pdf', await compiled.pdfBlob.arrayBuffer());
+            extras.push('XeLaTeX 印刷 PDF');
+          } catch {
+            // graceful skip if compiler busy or unavailable
+          }
+
+          const masterBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+          downloadBlob(masterBlob, bundle.zipFilename);
+          showToast(
+            `已打包下载第十七届总决赛终极交付包（含双卷 DOCX + PPTX + 手卡${extras.length ? ` + ${extras.join(' + ')}` : ''}）。`,
           );
-          await downloadCompetitionSubmissionZip(report, { questionnaire: design });
-          showToast('已打包下载第十七届双卷交付包 (.zip)。');
         }
       } catch (err) {
         showToast(err instanceof Error ? err.message : '导出未完成，请先在体检面板核对报告内容。');
@@ -2270,6 +2314,8 @@ export default function IdeWorkbenchShell() {
                 estimatedPages={estimatedPages}
                 onStageAutoHealReport={handleStageAutoHealReport}
                 onRunSingleOperator={handleRunSingleOperator}
+                onExportPptx={() => void handleExport('export-pptx')}
+                onOpenDefense={() => openPath(VIRTUAL_FILE_PATHS.defense, { pin: true })}
                 paperAnnotations={paperAnnotations}
                 onPaperSelectionAction={handlePaperSelectionAction}
                 onCatalogEvidenceJump={handleCatalogEvidenceJump}

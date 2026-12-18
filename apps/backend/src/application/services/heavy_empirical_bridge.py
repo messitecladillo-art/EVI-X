@@ -887,11 +887,12 @@ def run_heavy_empirical_pack(
         prose = (
             f"横截面调研易受未观测混淆变量干扰，为此本研究引入 Oster（2019）遗漏变量敏感性边界检验，评估“{x_name}”与“{y_name}”统计关联对不可观测选择偏误的抵御强度。"
             f"从无控制模型（β = {_fmt_num(unc.get('beta'), 3)}，R² = {_fmt_num(unc_r2, 3)}）过渡至完整控制模型（β = {_fmt_num(ctl.get('beta'), 3)}，R² = {_fmt_num(ctl_r2, 3)}）后，"
-            f"在 R_max = {_fmt_num(r_max, 3)} 设定下，偏误校正区间为 {id_set_txt}，使核心斜率归零所需的不可观测选择比例临界值 |δ*| = {_fmt_num(abs_delta, 2)}。"
             + (
+                f"在 R_max = {_fmt_num(r_max, 3)} 设定下，偏误校正区间为 {id_set_txt}，使核心斜率归零所需的不可观测选择比例临界值 |δ*| = {_fmt_num(abs_delta, 2)}，"
                 "该临界值跨越学界通用的 |δ| ≥ 1.0 稳健门槛且识别区间不包含零，说明未观测因素需强于全部已观测协变量方能推翻当前关联方向。"
                 if passed
-                else "该临界值提醒我们：核心关联虽保持方向一致，但仍可能受部分未观测个体异质性影响，后续结论严格限定于条件关联框架并建议引入追踪面板复核。"
+                else f"在 R_max = {_fmt_num(r_max, 3)} 设定下，偏误校正区间为 {id_set_txt}，使核心斜率归零所需的不可观测选择比例临界值 |δ*| = {_fmt_num(abs_delta, 2)}"
+                "（低于 1.0 安全线，表明该项条件关联对未观测混淆较为敏感、未能通过 Oster 稳健门槛，结论须审慎限定于控制现有协变量下的横截面关联框架，不作强因果外推，并建议后续引入多波次追踪面板复核）。"
             )
         )
         heavy_results.append(
@@ -1090,26 +1091,26 @@ def run_heavy_empirical_pack(
         ]
         prose = (
             f"为避免硬聚类（K-Means）主观指定类别数带来的分群随意性，本研究对 {', '.join(lpa_vars[:4])} 等核心指标补充潜在剖面分析（LPA），"
-            f"在 K = 2 至 K = {max(int(c.get('k') or 2) for c in cands)} 候选解中联合比对 AIC、BIC、样本量校正 aBIC 与分类精确度 Entropy。"
-            f"信息准则拐点与最小类别占比约束共同指向 K = {opt_k} 为最优潜在剖面解（BIC = {_fmt_num(opt_bic, 1)}，Entropy = {_fmt_num(opt_ent, 3)}，最小类占比 = {_fmt_num(opt_min_pct, 1)}%），"
+            f"在 2 至 {max(int(c.get('k') or 2) for c in cands)} 个候选潜类解中联合比对 AIC、BIC、样本量校正 aBIC 与分类精确度 Entropy。"
+            f"信息准则拐点与最小类别占比约束共同指向 {opt_k} 个概率潜类为最优潜在剖面解（潜类数 m = {opt_k}，与前文 K-Means 硬聚类构成概率交叉互证；BIC = {_fmt_num(opt_bic, 1)}，Entropy = {_fmt_num(opt_ent, 3)}，最小类占比 = {_fmt_num(opt_min_pct, 1)}%），"
             f"为第五章基于人群异质性的分层画像与精细化干预提供了概率模型依据。"
         )
         heavy_results.append(
             _build_heavy_result_entry(
                 result_id=rid,
                 method="latent-profile",
-                title=f"潜在剖面分析（LPA）类别数优选信息准则与 Entropy 诊断（最优 K={opt_k}）",
+                title=f"潜在剖面分析（LPA）潜类优选信息准则与 Entropy 诊断（最优 {opt_k} 潜类）",
                 chapter_target="ch5",
                 receipt=lpa_rec,
                 total_n=total_n,
                 variables=lpa_vars[:4],
                 prose_paragraph=prose,
-                chart_caption=f"潜在剖面分析（LPA）BIC/aBIC 信息准则拐点与 Entropy 诊断图（最优 K={opt_k}）",
-                figure_note=f"LPA 信息准则拐点与 Entropy 精确度图（最优 K={opt_k}）",
-                headers_override=["类别数 K", "AIC", "BIC", "aBIC", "分类 Entropy", "最小类别占比"],
+                chart_caption=f"潜在剖面分析（LPA）BIC/aBIC 信息准则拐点与 Entropy 诊断图（最优 {opt_k} 潜类）",
+                figure_note=f"LPA 信息准则拐点与 Entropy 精确度图（最优 {opt_k} 潜类）",
+                headers_override=["潜类数 m", "AIC", "BIC", "aBIC", "分类 Entropy", "最小类别占比"],
                 rows_override=lpa_rows,
                 metrics_override=[
-                    {"label": "最优潜在类别数 K", "value": opt_k},
+                    {"label": "最优潜在类别数 m", "value": opt_k},
                     {"label": "最优解 Entropy", "value": opt_ent},
                     {"label": "最优解 BIC", "value": opt_bic},
                 ],

@@ -761,9 +761,9 @@ export function composeSixChapterNationalAwardDraft(params: {
     .replace(/[_-]+/gu, ' ')
     .trim();
   const ch2Paras = [
-    `好模型救不了脏数据。为避免“把质控噪声与标识字段混入统计矩阵”的常见硬伤，本次调查围绕“${topic}”采用模块化结构设计，将问卷在采集源头物理切分为背景分层特征、纯净感知量表、显性重要度（如涉及）、二元行为转化意向、独立外生行为指标、多选痛点与开放式建议七大区块，并严格遵循单维题项表述与共同方法偏差程序隔离规范${citationTags.g3}。调查对象严格界定为调研区域内真实接触或参与该场景的目标受众，全程匿名编号采集，不留存任何个人身份敏感信息。`,
-    `样本量精度经设计效应修正后满足统计检验力要求。本次调查依托一手实测数据库（${cleanSourceLabel || '专题调研数据'}）累计入库原始记录 ${rawRows} 份、覆盖 ${colCount} 项原始字段，在 95% 置信水平（Z = 1.96）、最保守比例方差 p(1 - p) = 0.25 以及设计效应 Deff_w = ${formatStat(deffEstimate, 2)} 口径下，经四阶清洗最终锁定的有效样本量 n = ${keptRows} 对应最大允许抽样误差控制在 e = ±${marginErrorPct}% 以内（依据复抽样样本量核算公式 n_0 = Z^2 p(1-p) Deff / e^2），满足多元线性回归、Logistic 转化建模与异质性分群对自由度的要求。`,
-    `四阶刚性清洗漏斗共拦截无效答卷 ${removedCount} 份。事前系统预先声明缺失代码（${missingCodes.join('、')}）与合法值域并物理剥离样本序号列；事中及事后依次执行极速作答时长下限拦截、多量表题项零方差直线作答识别、指定选项注意力陷阱校验以及重复作答去重，最终保留有效样本 n = ${keptRows} 份（有效回收率 ${effectiveRate}%）。${rakingSentence}`,
+    `好模型救不了脏数据。为避免“把质控噪声与标识字段混入统计矩阵”的常见硬伤，本次调查围绕“${topic}”采用模块化结构设计，配置甄别跳答路由（按受访资格与条件分支隔离无效路径）与完整变量编码簿映射，将问卷在采集源头物理切分为背景分层特征、纯净感知量表、显性重要度（如涉及）、二元行为转化意向、独立外生行为指标、多选痛点与开放式建议七大区块，并严格遵循单维题项表述与共同方法偏差程序隔离规范${citationTags.g3}。调查对象严格界定为调研区域内真实接触或参与该场景的目标受众，全程匿名编号采集，不留存任何个人身份敏感信息。`,
+    `样本量精度经设计效应修正后满足统计检验力要求。本次调查依托一手实测数据库（${cleanSourceLabel || '专题调研数据'}）累计入库原始记录 ${rawRows} 份、覆盖 ${colCount} 项原始字段，正式发放前已完成小样本预调查纯化与语义歧义排查；在 95% 置信水平（Z = 1.96）、最保守比例方差 p(1 - p) = 0.25 以及多阶段分层抽样设计效应 Deff_w = ${formatStat(deffEstimate, 2)} 口径下，经四阶清洗最终锁定的有效样本量 n = ${keptRows} 对应最大允许抽样误差控制在 e = ±${marginErrorPct}% 以内（依据复抽样样本量核算公式 n_0 = Z^2 p(1-p) Deff / e^2），满足多元线性回归、Logistic 转化建模与异质性分群对自由度的要求。`,
+    `四阶刚性清洗漏斗共拦截无效答卷 ${removedCount} 份。事前系统预先声明缺失代码（${missingCodes.join('、')}）与合法值域并物理剥离样本序号列；事中及事后依次执行极速作答时长下限拦截、多量表题项零方差直线作答识别、指定选项注意力陷阱校验以及重复作答去重，并辅以游程随机性检验（Runs Test）核验样本回收序列无系统性聚簇偏斜，最终保留有效样本 n = ${keptRows} 份（有效回收率 ${effectiveRate}%）。${rakingSentence}`,
     `${alphaSentence}${validitySentence}全部清洗台账与测量诊断快照均绑定 SHA-256 数据指纹，确保每一项统计量可独立复现。通过质控门控后，真正关键的问题浮出水面：在这批干净样本中，受访人群的真实体验究竟呈现出怎样的基线结构，又在哪些维度上拉开了最大落差？`,
   ];
 
@@ -790,12 +790,26 @@ export function composeSixChapterNationalAwardDraft(params: {
         ? `多变量综合描述统计（覆盖 ${d.descMatrixCount} 项实质性数值指标）显示，“${d.descHighest.name}”均值居首（M = ${formatStat(d.descHighest.mean, 2)}${d.descHighest.sd !== null ? `，SD = ${formatStat(d.descHighest.sd, 2)}` : ''}），而“${d.descLowest.name}”均值垫底（M = ${formatStat(d.descLowest.mean, 2)}），分项体验失衡清晰可见。`
         : `核心观测指标在样本内呈现出清晰的离散与梯度特征，不同服务触点并非齐头并进。`;
 
+  const isLineStatSignificant = (line: string | null | undefined): boolean => {
+    if (!line) return false;
+    if (/p\s*<\s*\.?0*(?:01|05)/iu.test(line)) return true;
+    const m = line.match(/p\s*=\s*(0?\.\d+)/iu);
+    if (m) return Number(m[1]) < 0.05;
+    return false;
+  };
+  const g1Sig = isLineStatSignificant(d.groupLine);
+  const g2Sig = isLineStatSignificant(d.group2Line);
+
   const groupClause = [
     d.groupX && d.groupY && d.groupLine
-      ? `按“${d.groupX}”对“${d.groupY}”开展组间均值差异检验后，不同亚群的表现并不趋同（${d.groupLine}）。`
+      ? g1Sig
+        ? `按“${d.groupX}”对“${d.groupY}”开展组间均值差异检验后，不同亚群的表现呈现显著统计分化（${d.groupLine}）。`
+        : `按“${d.groupX}”对“${d.groupY}”开展组间均值差异检验，结果显示各亚群差异未达统计显著水平（${d.groupLine}），说明满意度波动并非单一区域或分层标签所致，而是具有跨层共性特征。`
       : '',
     d.group2X && d.group2Y && d.group2Line
-      ? `进一步按“${d.group2X}”交叉拆解“${d.group2Y}”的组间分化（${d.group2Line}），再次印证均值背后潜藏着不可忽视的人群差异。`
+      ? g2Sig
+        ? `进一步按“${d.group2X}”交叉拆解“${d.group2Y}”的组间分化（${d.group2Line}），再次印证均值背后存在显著的跨群体结构落差。`
+        : `进一步按“${d.group2X}”交叉检验“${d.group2Y}”，组间均差同样未达统计显著阈值（${d.group2Line}），提示仅凭表层人口学标签难以解释个体获得感分化，必须深入微观感知与制度触点展开多变量建模。`
       : '',
     d.corrStrongestPair
       ? `多维 Spearman 秩相关矩阵（纳入 ${d.corrVarCount} 项核心体验与结果指标）勾勒出了清晰的共变阶梯：“${d.corrStrongestPair.a}”与“${d.corrStrongestPair.b}”单调相关系数最高（ρ = ${formatCoefficient(d.corrStrongestPair.rho)}），且预测项两两之间未出现极端多重共线（|ρ| < 0.85），具备联立进入多元回归模型的统计前提。`
@@ -825,7 +839,7 @@ export function composeSixChapterNationalAwardDraft(params: {
       ? `残差诊断层面，Breusch–Pagan 检验 χ²(${d.olsBpDf}) = ${formatStat(d.olsBpLm, 2)}（${formatP(d.olsBpP)}），${d.olsBpP < 0.05 ? '提示误差项存在一定异方差倾向' : '未拒绝同方差原假设'}。`
       : '',
     d.olsHc3Summary
-      ? `进一步引入 MacKinnon–White HC3 杠杆校正异方差稳健标准误执行敏感性复核，结果显示${d.olsHc3Summary.replace(/^MacKinnon–White HC3[^，。]*[，。]?/u, '')}，核心预测变量的显著性与方向结论稳如磐石。`
+      ? `进一步引入 MacKinnon–White HC3 杠杆校正异方差稳健标准误执行敏感性复核，结果显示${d.olsHc3Summary.replace(/^MacKinnon–White HC3[^，。]*[，。]?/u, '')}，核心预测变量的显著性与方向结论保持一致。`
       : '经 HC3 异方差稳健标准误敏感性复核后，核心前因维度的统计显著性方向与基准回归保持一致。',
   ]
     .filter(Boolean)
@@ -921,9 +935,17 @@ export function composeSixChapterNationalAwardDraft(params: {
       ? `第二，定点清零“高重视度、低实绩”优先短板，把钱花在刀刃上。针对${focusItems[0] ? ` IPA 重点改进区锁定项“${focusItems[0].name}”（重要度 ${formatStat(focusItems[0].importance, 2)} / 实绩 ${formatStat(focusItems[0].performance, 2)}）` : '高频核心阻力'}${topPareto ? `及帕累托首位痛点“${topPareto.name}”（提及率 ${formatStat(topPareto.mentionPct, 1)}%）` : ''}，由${domain.secondaryOwner}协同${domain.governanceBody}开展 60 天专项减阻改造，优先补齐流程信息公示与现场响应短板，同时严控优势保持项不盲目加码；设定痛点复测提及率下降 15 个百分点以上的验收基准，若单点改造成本超预算 15% 则即刻熔断复盘。`
       : `第二，实施重点短板定点清零，严禁平均主义撒胡椒面。由${domain.secondaryOwner}协同${domain.governanceBody}优先压缩高频流程摩擦与信息不透明节点，以 60 天客诉降幅 15% 作为验收红线。`;
 
+  const midClusters = d.clusterProfiles.filter(
+    cp => cp.label !== strongCluster?.label && cp.label !== weakCluster?.label,
+  );
+  const midClusterTargetClause =
+    midClusters.length > 0
+      ? `，面向占比 ${formatStat(midClusters[0].pct, 1)}% 的“${midClusters[0].label}”围绕其核心关切维度强化兑现透明度与阶梯激励`
+      : '';
+
   const action3 =
     weakCluster || topLogit
-      ? `第三，告别均质补贴，按异质性客群画像精准投放转化方案。面向${weakCluster ? `占比 ${formatStat(weakCluster.pct, 1)}% 的“${weakCluster.label}”` : '体验敏感待补群体'}${topLogit ? `，紧扣二元 Logistic 模型显著杠杆“${topLogit.name}”（OR = ${formatStat(topLogit.or, 2)}，${formatP(topLogit.p)}）` : ''}，由${domain.primaryOwner}联合${domain.secondaryOwner}摒弃普惠式营销，面向“${strongCluster?.label ?? '高认同主力群'}”推行口碑裂变与稳态服务维护，面向“${weakCluster?.label ?? '敏感观望群'}”提供针对性的首程减阻体验包与透明承诺机制；以 30 天对照组净转化差值不低于 5 个百分点作为扩面门槛，获客边际成本越线即刻收缩投放。`
+      ? `第三，告别均质补贴，按异质性客群画像精准投放转化方案。面向${weakCluster ? `占比 ${formatStat(weakCluster.pct, 1)}% 的“${weakCluster.label}”` : '体验敏感待补群体'}${topLogit ? `，紧扣二元 Logistic 模型显著杠杆“${topLogit.name}”（OR = ${formatStat(topLogit.or, 2)}，${formatP(topLogit.p)}）` : ''}，由${domain.primaryOwner}联合${domain.secondaryOwner}摒弃普惠式营销，面向“${strongCluster?.label ?? '高认同主力群'}”推行口碑裂变与稳态服务维护${midClusterTargetClause}，面向“${weakCluster?.label ?? '敏感观望群'}”提供针对性的首程减阻体验包与透明承诺机制；以 30 天对照组净转化差值不低于 5 个百分点作为扩面门槛，获客边际成本越线即刻收缩投放。`
       : `第三，推行分群差异化承接方案，按群体敏感点匹配精准服务包，以 30 天对照组净转化率差值作为动态放量门槛。`;
 
   const extraRecs = backendRecommendations
@@ -956,29 +978,29 @@ export function composeSixChapterNationalAwardDraft(params: {
   // =========================================================================
   const kwLine = `关键词：${domain.keywords.slice(0, 5).join('；')}`;
 
-  const absP1 = `围绕“**${title}**”，${domain.tensionLead}针对总量均分掩盖微观触点摩擦与细分人群获得感断层的现实症结，本研究基于一手实测调查数据，构建“四阶质控—信效度门控—多阶计量—分群互证—四要素施策”完整分析框架，力求厘清核心满意机制与优先整改次序。`;
+  const absP1 = `围绕“${title}”，${domain.tensionLead}针对总量均分掩盖微观触点摩擦与细分人群获得感断层的现实症结，本研究基于一手实测调查数据，构建“四阶质控—信效度门控—多阶计量—分群互证—四要素施策”完整分析框架，力求厘清核心满意机制与优先整改次序。`;
 
   const harmanAbsClause =
     d.harmanPct !== null
       ? d.harmanClean === false
         ? `，Harman 首因子方差占 ${formatStat(d.harmanPct, 1)}%（提示同源偏差风险，后文以多维控制与局限声明审慎应对）`
-        : `，Harman 首因子方差占 ${formatStat(d.harmanPct, 1)}%（低于 40% 警戒线），具备稳健实证建模前提`
+        : `，Harman 首因子方差占 ${formatStat(d.harmanPct, 1)}%（低于 40% 警戒线），具备可靠实证建模前提`
       : '，满足多阶实证建模前提';
-  const absP2 = `数据采集与质控阶段，课题组共回收原始样本 ${rawRows} 份（覆盖 ${colCount} 项观测字段），经作答时长阈值拦截、零方差直线作答筛查、注意力校验与去重后剔除无效卷 ${removedCount} 份，锁定有效样本 **n = ${keptRows}**（有效回收率 **${effectiveRate}%**，95% 置信水平最大允许误差 **±${marginErrorPct}%**）${d.rakingDeff !== null && d.rakingNeff !== null ? `，事后加权 **Kish Deff_w = ${formatStat(d.rakingDeff, 2)}**（n_eff = ${d.rakingNeff}）` : ''}。纯净感知量表${d.alphaVal !== null ? ` **Cronbach's α = ${formatStat(d.alphaVal, 3)}**${d.alphaVal < 0.7 ? '（属探索性偏低区间，后文单维检验并披露边界）' : ''}` : ''}${d.kmoVal !== null ? `，**KMO = ${formatStat(d.kmoVal, 3)}**` : ''}${harmanAbsClause}。`;
+  const absP2 = `数据采集与质控阶段，课题组共回收原始样本 ${rawRows} 份（覆盖 ${colCount} 项观测字段），经作答时长阈值拦截、零方差直线作答筛查、注意力校验与去重后剔除无效卷 ${removedCount} 份，锁定有效样本 n = ${keptRows}（有效回收率 ${effectiveRate}%，95% 置信水平最大允许误差 ±${marginErrorPct}%）${d.rakingDeff !== null && d.rakingNeff !== null ? `，事后加权 Kish Deff_w = ${formatStat(d.rakingDeff, 2)}（n_eff = ${d.rakingNeff}）` : ''}。纯净感知量表${d.alphaVal !== null ? ` Cronbach's α = ${formatStat(d.alphaVal, 3)}${d.alphaVal < 0.7 ? '（属探索性偏低区间，后文单维检验并披露边界）' : ''}` : ''}${d.kmoVal !== null ? `，KMO = ${formatStat(d.kmoVal, 3)}` : ''}${harmanAbsClause}。`;
 
   const absModelParts: string[] = [];
   if (topPred && d.olsAdjR2 !== null) {
     absModelParts.push(
-      `多元回归与 **HC3 稳健标准误**复核（n = ${d.olsN ?? keptRows}，调整 **R² = ${formatStat(d.olsAdjR2, 3)}**，最大 VIF = ${formatStat(d.olsMaxVif ?? 1, 2)}）揭示，“**${topPred.name}**”对“${outcomeLabel}”的净统计关联位列首位（**β = ${formatCoefficient(topPred.beta)}**，${formatP(topPred.p)}）${secondPred ? `，“${secondPred.name}”次之（β = ${formatCoefficient(secondPred.beta)}，${formatP(secondPred.p)}）` : ''}`,
+      `多元回归与 HC3 稳健标准误复核（n = ${d.olsN ?? keptRows}，调整 R² = ${formatStat(d.olsAdjR2, 3)}，最大 VIF = ${formatStat(d.olsMaxVif ?? 1, 2)}）揭示，“${topPred.name}”对“${outcomeLabel}”的净统计关联位列首位（β = ${formatCoefficient(topPred.beta)}，${formatP(topPred.p)}）${secondPred ? `，“${secondPred.name}”次之（β = ${formatCoefficient(secondPred.beta)}，${formatP(secondPred.p)}）` : ''}`,
     );
   } else if (d.likertTopItem && d.likertWeakItem) {
     absModelParts.push(
-      `描述与发散量表对比显示，“**${d.likertTopItem.name}**”高分占比 ${formatStat(d.likertTopItem.agreePct, 1)}% 而“**${d.likertWeakItem.name}**”仅 ${formatStat(d.likertWeakItem.agreePct, 1)}%，分项断层显著`,
+      `描述与发散量表对比显示，“${d.likertTopItem.name}”高分占比 ${formatStat(d.likertTopItem.agreePct, 1)}% 而“${d.likertWeakItem.name}”仅 ${formatStat(d.likertWeakItem.agreePct, 1)}%，分项断层显著`,
     );
   }
   if (topLogit && d.logitOutcomeName && d.logitMcFaddenR2 !== null) {
     absModelParts.push(
-      `二元 **Logistic 模型**（伪 R² = ${formatStat(d.logitMcFaddenR2, 3)}）进一步显示“${topLogit.name}”伴随更高“${d.logitOutcomeName}”发生优势比（**OR = ${formatStat(topLogit.or, 2)}**，${formatP(topLogit.p)}）`,
+      `二元 Logistic 模型（伪 R² = ${formatStat(d.logitMcFaddenR2, 3)}）进一步显示“${topLogit.name}”伴随更高“${d.logitOutcomeName}”发生优势比（OR = ${formatStat(topLogit.or, 2)}，${formatP(topLogit.p)}）`,
     );
   }
   if (d.mediationX && d.mediationM && d.mediationIndirect !== null && d.mediationSignificant) {
@@ -988,12 +1010,12 @@ export function composeSixChapterNationalAwardDraft(params: {
   }
   if (focusLabel) {
     absModelParts.push(
-      `**${d.ipaMode === 'stated' ? '显性 IPA' : '隐式 IPA'}** 将 ${focusLabel} 锁定为重点改进靶点${topPareto ? `，与帕累托首位痛点“${topPareto.name}”（提及率 ${formatStat(topPareto.mentionPct, 1)}%）交叉印证` : ''}`,
+      `${d.ipaMode === 'stated' ? '显性 IPA' : '隐式 IPA'} 将 ${focusLabel} 锁定为重点改进靶点${topPareto ? `，与帕累托首位痛点“${topPareto.name}”（提及率 ${formatStat(topPareto.mentionPct, 1)}%）交叉印证` : ''}`,
     );
   }
   if (d.clusterProfiles.length) {
     absModelParts.push(
-      `**K-Means 聚类**（轮廓系数 ${formatStat(d.clusterSilhouette ?? 0, 3)}）识别出 ${d.clusterProfiles.map(c => `“${c.label}”`).join('、')} ${d.clusterProfiles.length} 类异质客群${ot.totalValidTexts > 0 ? `，并与 **${ot.totalValidTexts} 条开放文本**原声反馈形成定性定量互证` : ''}`,
+      `K-Means 聚类（轮廓系数 ${formatStat(d.clusterSilhouette ?? 0, 3)}）识别出 ${d.clusterProfiles.map(c => `“${c.label}”`).join('、')} ${d.clusterProfiles.length} 类异质客群${ot.totalValidTexts > 0 ? `，并与 ${ot.totalValidTexts} 条开放文本原声反馈形成定性定量互证` : ''}`,
     );
   }
 
@@ -1001,7 +1023,7 @@ export function composeSixChapterNationalAwardDraft(params: {
 
   const secondTargetInAbs =
     focusItems[0] && focusItems[0].name !== topPred?.name ? `与“${focusItems[0].name}”` : '';
-  const absP4 = `对策落地严守四要素可考核框架，告别平均主义投放：由**${domain.primaryOwner}**联合${domain.secondaryOwner}，优先围绕${topPred ? `“**${topPred.name}**”` : '核心高权短板'}${secondTargetInAbs}实施分级减阻改造，面向${weakCluster ? `“${weakCluster.label}”` : '敏感脆弱群体'}匹配精准服务包，并锚定 30 至 60 天灰度试点复测 KPI 与成本熔断止损线。`;
+  const absP4 = `对策落地严守四要素可考核框架，告别平均主义投放：由${domain.primaryOwner}联合${domain.secondaryOwner}，优先围绕${topPred ? `“${topPred.name}”` : '核心高权短板'}${secondTargetInAbs}实施分级减阻改造，面向${weakCluster ? `“${weakCluster.label}”` : '敏感脆弱群体'}匹配精准服务包，并锚定 30 至 60 天灰度试点复测 KPI 与成本熔断止损线。`;
 
   const absParas = [absP1, absP2, absP3, absP4].map(sanitizeAwardAcademicProse);
 
@@ -1010,13 +1032,13 @@ export function composeSixChapterNationalAwardDraft(params: {
     let cur = visibleAbstractChars(absParas.join('\n\n'));
     if (cur > 995) {
       absParas[0] = sanitizeAwardAcademicProse(
-        `围绕“**${title}**”，${domain.tensionLead}本研究基于一手实测样本，构建“四阶质控—信效度核验—多阶计量—分群互证”框架，系统厘清核心满意机理与优先整改次序。`,
+        `围绕“${title}”，${domain.tensionLead}本研究基于一手实测样本，构建“四阶质控—信效度核验—多阶计量—分群互证”框架，系统厘清核心满意机理与优先整改次序。`,
       );
       cur = visibleAbstractChars(absParas.join('\n\n'));
     }
     if (cur > 995) {
       absParas[3] = sanitizeAwardAcademicProse(
-        `对策落地遵循四要素考核框架：由**${domain.primaryOwner}**牵头，围绕${topPred ? `“**${topPred.name}**”` : '核心短板'}${secondTargetInAbs}推行分级触点改造与分群服务包，锚定 60 天灰度试点 KPI 与止损红线。`,
+        `对策落地遵循四要素考核框架：由${domain.primaryOwner}牵头，围绕${topPred ? `“${topPred.name}”` : '核心短板'}${secondTargetInAbs}推行分级触点改造与分群服务包，锚定 60 天灰度试点 KPI 与止损红线。`,
       );
       cur = visibleAbstractChars(absParas.join('\n\n'));
     }

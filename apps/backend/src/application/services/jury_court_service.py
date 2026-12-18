@@ -55,7 +55,6 @@ def _normalize_sections_for_rules(report: dict[str, Any]) -> list[dict[str, Any]
             "id": str(sec.get("id") or f"sec-{idx + 1}"),
             "title": str(sec.get("title") or f"章节{idx + 1}"),
             "body": combined,
-            "blocks": blocks,
             "source": str(sec.get("source") or ""),
         })
     return out
@@ -129,12 +128,27 @@ def run_jury_court_audit(
         },
     }
 
+    # Separate Volume-2 appendix sections for main-volume preflight check (mirrors dual-volume export split)
+    main_sections = [
+        s for s in sections
+        if not s["title"].strip().startswith("附录") and not str(s["id"]).startswith(("appendix", "s-appendix"))
+    ]
+    appendix_sections = [
+        s for s in sections
+        if s["title"].strip().startswith("附录") or str(s["id"]).startswith(("appendix", "s-appendix"))
+    ]
+    has_ai_appendix = any(
+        "人工智能" in s["title"] or "AI" in s["title"] or "辅助工具" in s["body"]
+        for s in appendix_sections
+    )
+    preflight_sections = main_sections or sections
+
     # 1. 360 KB pre_submission_rules gate
     preflight_payload = {
         "title": str(report.get("title") or ""),
         "subtitle": str(report.get("subtitle") or ""),
-        "sections": sections,
-        "report": normalized_report,
+        "sections": preflight_sections,
+        "report": {**normalized_report, "report": preflight_sections, "sections": preflight_sections},
         "results": results,
         "requireBlindReview": require_blind_review,
         **({"estimatedPages": int(estimated_pages)} if isinstance(estimated_pages, int) and estimated_pages > 0 else {}),
@@ -142,6 +156,11 @@ def run_jury_court_audit(
     preflight: dict[str, Any] = {}
     try:
         preflight = run_preflight_audit(preflight_payload)
+        if has_ai_appendix and isinstance(preflight.get("checks"), list):
+            preflight["checks"] = [
+                c for c in preflight["checks"]
+                if not (isinstance(c, dict) and str(c.get("code") or c.get("id") or "") == "missing_ai_disclosure")
+            ]
     except Exception:
         preflight = {"ok": True, "passed": True, "score": 85, "checks": [], "summary": {"errors": 0, "warnings": 0, "infos": 0}}
 
@@ -237,18 +256,20 @@ def run_jury_court_audit(
         })
 
     # Add cross-chapter consistency findings if any mismatch detected
-    for c_issue in (consistency.get("issues") or consistency.get("mismatches") or [])[:8]:
+    for c_issue in (consistency.get("conflicts") or consistency.get("issues") or consistency.get("mismatches") or [])[:8]:
         msg = str(c_issue.get("message") or c_issue.get("detail") or c_issue) if isinstance(c_issue, dict) else str(c_issue)
         msg = msg.strip()
         if not msg or msg in seen_msg:
             continue
         seen_msg.add(msg)
         sec_id, sec_title = _match_section_id(msg, sections)
+        raw_sev = str(c_issue.get("severity") if isinstance(c_issue, dict) else "warn").lower()
+        norm_c_sev = "error" if raw_sev == "error" else "warn" if raw_sev in ("warn", "warning") else "info"
         issues.append({
             "id": f"jc-{len(issues) + 1}",
             "source": "cross_chapter_consistency",
             "code": str(c_issue.get("code") if isinstance(c_issue, dict) else "consistency_check"),
-            "severity": str(c_issue.get("severity") if isinstance(c_issue, dict) else "warn").lower(),
+            "severity": norm_c_sev,
             "message": msg,
             "sectionId": sec_id,
             "sectionTitle": sec_title,
@@ -298,8 +319,12 @@ def run_jury_court_audit(
         "issues": issues[:40],
         "consistencySummary": {
             "checked": bool(consistency),
-            "passed": bool(consistency.get("passed", True)),
-            "anchorsCount": len(consistency.get("anchors") or consistency.get("ledger") or []),
+            "passed": bool(consistency.get("passed", consistency.get("overallConsistent", True))),
+            "anchorsCount": int(
+                consistency.get("checkedMetricCount")
+                or len(consistency.get("metricRows") or [])
+                or len(consistency.get("anchors") or consistency.get("ledger") or [])
+            ),
         },
         "pageBudgetSummary": {
             "checked": bool(page_budget),

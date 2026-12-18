@@ -293,6 +293,7 @@ function buildPythonSubBlocks(
 
 function formatMilestoneSummary(pack: HeavyEmpiricalPackResponse): string {
   const bits: string[] = [];
+  let osterFragile = false;
   const pk = pack.heavyResults.find(r => r.method === 'model-pk');
   if (pk) {
     const auc = pk.metrics.find(m => /AUC/i.test(m.label))?.value;
@@ -304,7 +305,14 @@ function formatMilestoneSummary(pack: HeavyEmpiricalPackResponse): string {
   if (ost) {
     const d = ost.metrics.find(m => /δ/i.test(m.label))?.value;
     if (typeof d === 'number' && Number.isFinite(d)) {
-      bits.push(`Oster 未观测混淆敏感性临界值 |δ*| = ${d.toFixed(2)}`);
+      if (Math.abs(d) >= 1.0) {
+        bits.push(`Oster 未观测混淆敏感性临界值 |δ*| = ${Math.abs(d).toFixed(2)}（跨越 1.0 安全门槛）`);
+      } else {
+        osterFragile = true;
+        bits.push(
+          `Oster 未观测混淆敏感性临界值 |δ*| = ${Math.abs(d).toFixed(2)}（低于 1.0 安全线，表明对未观测混淆较为敏感、未能通过 Oster 稳健门槛，须审慎限定为横截面条件关联）`,
+        );
+      }
     }
   }
   const win = pack.heavyResults.find(r => r.method === 'winsorize-robustness');
@@ -316,33 +324,44 @@ function formatMilestoneSummary(pack: HeavyEmpiricalPackResponse): string {
   }
   const lpa = pack.heavyResults.find(r => r.method === 'latent-profile');
   if (lpa) {
-    const k = lpa.metrics.find(m => /K/u.test(m.label))?.value;
+    const k = lpa.metrics.find(m => /类别数|潜类|K/u.test(m.label))?.value;
     const ent = lpa.metrics.find(m => /Entropy/i.test(m.label))?.value;
     if (typeof k === 'number' && typeof ent === 'number') {
-      bits.push(`潜在剖面分析（LPA）优选 K = ${Math.round(k)}（Entropy = ${ent.toFixed(3)}）`);
+      bits.push(`潜在剖面分析（LPA）优选 ${Math.round(k)} 个概率潜类（Entropy = ${ent.toFixed(3)}）`);
     }
   }
   if (bits.length === 0) return '';
-  return `交叉验证与稳健性复核进一步表明，${bits.join('，')}，主结论的预测区分力与统计稳健边界经受住了多维压力测试。`;
+  return osterFragile
+    ? `多模型交叉验证与敏感性复核进一步表明，${bits.join('，')}，报告已在样本外预测区分力与未观测混淆边界两方面作出透明披露。`
+    : `交叉验证与稳健性复核进一步表明，${bits.join('，')}，主结论的预测区分力与统计稳健边界经受住了多维压力测试。`;
 }
 
 function ensureSectionBlocks(section: ReportSection): ReportSection {
-  if (section.blocks && section.blocks.length > 0) return section;
+  const existingBlocks = section.blocks ?? [];
   const paragraphs = (section.body || '')
     .split(/\r?\n\s*\r?\n/u)
     .map(p => p.trim())
     .filter(Boolean);
+  if (existingBlocks.length > 0 && paragraphs.length === 0) return section;
   if (paragraphs.length === 0) return { ...section, blocks: [] };
-  return {
-    ...section,
-    body: '',
-    blocks: paragraphs.map((text, idx) => ({
-      id: `${section.id}-p-${idx + 1}`,
-      kind: 'paragraph' as const,
+  const existingIds = new Set(existingBlocks.map(b => b.id));
+  const prepended: ReportBlock[] = [];
+  paragraphs.forEach((text, idx) => {
+    let bid = `${section.id}-p-${idx + 1}`;
+    while (existingIds.has(bid)) bid = `${bid}-b`;
+    existingIds.add(bid);
+    prepended.push({
+      id: bid,
+      kind: 'paragraph',
       text,
       evidenceId: '',
       valueColumn: 0,
-    })),
+    });
+  });
+  return {
+    ...section,
+    body: '',
+    blocks: [...prepended, ...existingBlocks],
   };
 }
 
@@ -454,8 +473,11 @@ export async function weaveHeavyEmpiricalIntoReport(params: {
         b.id === `blk-py-fig-${i.id}`,
     );
 
+  const hasDesignSection = report.report.some(s => s.id === 'section-design');
+  const ch2TargetSectionId = hasDesignSection ? 'section-design' : 'section-sample';
+
   const nextSections = report.report.map(sec => {
-    if (sec.id === 'section-sample' && ch2Items.length > 0) {
+    if (sec.id === ch2TargetSectionId && ch2Items.length > 0) {
       const base = ensureSectionBlocks(sec);
       const filteredBlocks = (base.blocks ?? []).filter(
         b => !b.id.startsWith('blk-py-heading-ch2') && !isOwnedByItems(b, ch2Items),
